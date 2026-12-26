@@ -28,7 +28,7 @@ func pinTargets(ctx context.Context, session *webrtc.WebRTCSession) []string {
 		ips = append(ips, address)
 	}
 
-	if host, _, err := net.SplitHostPort(common.CloudQUICAddress()); err == nil {
+	if host, err := common.CloudHost(); err == nil {
 		resolveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		addrs, rerr := net.DefaultResolver.LookupIP(resolveCtx, "ip", host)
 		cancel()

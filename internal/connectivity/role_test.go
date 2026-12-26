@@ -2,8 +2,6 @@ package connectivity_test
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"io"
 	"net"
@@ -40,9 +38,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 	}
 	require.NoError(t, cloudRouter.AddRealm(deviceRealm,
 		&api.RealmConfig{AutoDiscloseCaller: true, Meta: true, Roles: userRoles}))
-	listener, err := api.NewServer(cloudRouter, cloudPolicy{}, nil).ListenQUIC(ctx, "127.0.0.1:0", nil)
-	require.NoError(t, err)
-	defer listener.Close()
+	hub := startHub(ctx, t, cloudRouter)
 	bobPublic, bobPrivate, err := auth.GenerateCryptoSignKeyPair()
 	require.NoError(t, err)
 	bobAs := func(role string) app.CryptosignPrincipal {
@@ -78,8 +74,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 	require.NoError(t, os.WriteFile(credentialsPath, data, 0600))
 	principalsPath := filepath.Join(directory, "principals.json")
 	config := &app.CloudConfig{
-		Address: listener.Address, TLSConfig: &tls.Config{ServerName: hubName, MinVersion: tls.VersionTLS13},
-		RootCertificates: [][]byte{listener.Certificate}, MachineID: machineID,
+		URL: hub.url(), RootCertificates: hub.roots(), MachineID: machineID,
 		CredentialsFile: credentialsPath, PrincipalsFile: principalsPath,
 		ProcedureListKeys: procedureKeys, TopicAccessChanged: topicChanged,
 		ICEServers:    []api.WebRTCICEServer{{URLs: []string{unreachableSTUN}}},
@@ -99,8 +94,6 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 			}}
 		_ = app.Run(runContext, application, config)
 	}()
-	accepted, _, err := listener.AcceptConnection(ctx)
-	require.NoError(t, err)
 	listedWith := func(role string) func() bool {
 		return func() bool {
 			principals, err := app.ReadPrincipalsFromFile(principalsPath)
@@ -136,20 +129,14 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 	carolStream := holdStream(ctx, t, carol)
 
 	// Bob directly too, with the role the machine has for him.
-	tlsConfig := &tls.Config{ServerName: hubName, MinVersion: tls.VersionTLS13, RootCAs: x509.NewCertPool()}
-	certificate, err := x509.ParseCertificate(listener.Certificate)
-	require.NoError(t, err)
-	tlsConfig.RootCAs.AddCert(certificate)
 	bobAuthenticator, err := auth.NewCryptoSignAuthenticator(revokedUser, bobPrivate, nil)
 	require.NoError(t, err)
 	connectDirect := func() *api.Session {
-		connection, err := api.DialQUICWithTLS(ctx, listener.Address, tlsConfig)
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = connection.Close() })
-		session, err := connection.OpenSession(ctx, deviceRealm, &api.Client{
-			Authenticator: bobAuthenticator, SerializerSpec: api.MsgPackSerializerSpec,
+		client := &api.Client{
+			Authenticator: bobAuthenticator, SerializerSpec: api.MsgPackSerializerSpec, RootCertificates: hub.roots(),
 			Direct: &api.DirectConfig{ICEServers: []api.WebRTCICEServer{}},
-		})
+		}
+		session, err := client.Connect(ctx, hub.url(), deviceRealm)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = session.Close() })
 		require.Eventually(t, func() bool { return session.Path() == api.PathDirect }, 10*time.Second,
@@ -175,10 +162,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 	accessList.mu.Lock()
 	accessList.principals = []app.CryptosignPrincipal{bobAs(roleOwner)}
 	accessList.mu.Unlock()
-	require.NoError(t, accepted.Close())
-	reconnected, _, err := listener.AcceptConnection(ctx)
-	require.NoError(t, err)
-	defer reconnected.Close()
+	hub.restart(ctx, t)
 	requireEnds(t, bobDirectStream, "Bob's direct stream with the role from before the reconnection")
 	require.Eventually(t, listedWith(roleOwner), 5*time.Second, time.Millisecond)
 	bobDirect = connectDirect()

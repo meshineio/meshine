@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"sync"
 
 	log "github.com/sirupsen/logrus"
 
@@ -92,7 +91,8 @@ func (a *standaloneAuthenticator) Authenticate(request auth.Request) (auth.Respo
 	return auth.NewCRAResponse(request.AuthID(), "owner", password, 0), nil
 }
 
-// RunStandalone owns listeners, application bridges and WebRTC channels until cancellation.
+// RunStandalone owns listeners, application bridges and WebRTC channels until cancellation,
+// or until a listener stops by itself.
 func RunStandalone(parent context.Context, app *App, config *StandaloneConfig) error {
 	if app == nil || app.Session == nil || config == nil || config.Realm == "" {
 		return fmt.Errorf("standalone configuration and application are required")
@@ -124,7 +124,6 @@ func RunStandalone(parent context.Context, app *App, config *StandaloneConfig) e
 	}
 	server := api.NewServer(router, policy, nil)
 	defer server.Close()
-	var quicListeners []*api.QUICListener
 	certificate := config.TLSConfig.Certificates[0]
 	listenerCertificate := func(own *tls.Certificate) tls.Certificate {
 		if own != nil {
@@ -132,25 +131,35 @@ func RunStandalone(parent context.Context, app *App, config *StandaloneConfig) e
 		}
 		return certificate
 	}
+	// Ending the server when a listener stops lets a supervisor restart it.
+	failures := make(chan error, 3)
+	watch := func(name string, stopped <-chan struct{}) {
+		go func() {
+			<-stopped
+			failures <- fmt.Errorf("the %s listener stopped", name)
+		}()
+	}
 	if config.QUICAddress != "" {
 		quicCertificate := listenerCertificate(config.QUICCertificate)
 		listener, err := server.ListenQUIC(ctx, config.QUICAddress, &quicCertificate)
 		if err != nil {
 			return err
 		}
-		quicListeners = append(quicListeners, listener)
+		watch("QUIC", listener.Done())
 		log.Infof("standalone: serving deskconn at quic://%s (QUIC)", config.QUICAddress)
 	}
 
 	if config.YamuxAddress != "" {
-		if _, err := server.ListenAndServeYamux(api.NetworkTCP, config.YamuxAddress); err != nil {
+		listener, err := server.ListenAndServeYamux(api.NetworkTCP, config.YamuxAddress)
+		if err != nil {
 			return err
 		}
+		watch("yamux", listener.Done())
 		log.Infof("standalone: serving deskconn at yamux://%s (yamux, TCP)", config.YamuxAddress)
 	}
 
 	if config.WebTransportAddress != "" {
-		_, err := server.ListenWebTransport(
+		listener, err := server.ListenWebTransport(
 			ctx,
 			config.WebTransportAddress,
 			WebTransportPath,
@@ -159,6 +168,7 @@ func RunStandalone(parent context.Context, app *App, config *StandaloneConfig) e
 		if err != nil {
 			return err
 		}
+		watch("WebTransport", listener.Done())
 		log.Infof("standalone: serving deskconn at https://%s%s (WebTransport)",
 			config.WebTransportAddress, WebTransportPath)
 	}
@@ -192,37 +202,11 @@ func RunStandalone(parent context.Context, app *App, config *StandaloneConfig) e
 
 	defer provider.Close()
 
-	// Acceptors are joined before waiting for their connection workers, so no worker
-	// can be added concurrently with the final Wait.
-	var acceptors, connections sync.WaitGroup
-	failures := make(chan error, len(quicListeners)+1)
 	defer func() {
 		cancel()
 		_ = server.Close()
 		_ = provider.Close()
-		acceptors.Wait()
-		connections.Wait()
 	}()
-	for _, listener := range quicListeners {
-		acceptors.Add(1)
-		go func() {
-			defer acceptors.Done()
-			for {
-				connection, _, err := listener.AcceptConnection(ctx)
-				if err != nil {
-					failures <- err
-					return
-				}
-				connections.Add(1)
-				go func() {
-					defer connections.Done()
-					defer connection.Close()
-					_ = connection.Wait(ctx)
-				}()
-			}
-		}()
-	}
-
 	select {
 	case <-parent.Done():
 		return nil

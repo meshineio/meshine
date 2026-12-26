@@ -1,29 +1,33 @@
 package common
 
 import (
-	"crypto/tls"
-	"net"
+	"net/url"
 	"os"
+	"strings"
 )
 
-// cloudQUICAddress is the default cloud router. Self-hosted builds override it with
-// -ldflags "-X github.com/xconnio/deskconn/common.cloudQUICAddress=host:port".
-var cloudQUICAddress = "api.deskconn.com:443" //nolint:gochecknoglobals // set at build time via -ldflags
+// cloudURL is the default cloud router. Self-hosted builds override it with
+// -ldflags "-X github.com/xconnio/deskconn/internal/common.cloudURL=xconn://host:port".
+var cloudURL = "xconn://api.deskconn.com" //nolint:gochecknoglobals // set at build time via -ldflags
 
-func CloudQUICAddress() string {
-	if v, ok := os.LookupEnv("DESKCONN_CLOUD_QUIC_ADDRESS"); ok {
-		return v
+// CloudURL is the cloud router's URL. An xconn:// URL, the default for one without a scheme,
+// connects over QUIC, or over yamux on TCP where UDP is blocked.
+func CloudURL() string {
+	address := cloudURL
+	if v, ok := os.LookupEnv("DESKCONN_CLOUD_URL"); ok {
+		address = v
 	}
-	return cloudQUICAddress
+	if !strings.Contains(address, "://") {
+		address = "xconn://" + address
+	}
+	return address
 }
 
-func CloudQUICTLSConfig() *tls.Config {
-	host, _, err := net.SplitHostPort(CloudQUICAddress())
-	if err == nil {
-		switch host {
-		case "0.0.0.0", "127.0.0.1", "::1", "localhost":
-			return &tls.Config{InsecureSkipVerify: true} //nolint:gosec
-		}
+// CloudHost is the host of CloudURL, without its port.
+func CloudHost() (string, error) {
+	u, err := url.Parse(CloudURL())
+	if err != nil {
+		return "", err
 	}
-	return nil
+	return u.Hostname(), nil
 }

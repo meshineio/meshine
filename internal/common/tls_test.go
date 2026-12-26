@@ -1,7 +1,9 @@
 package common_test
 
 import (
+	"encoding/hex"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -21,15 +23,20 @@ func TestLoadOrCreateCertificateKeepsCertificate(t *testing.T) {
 	require.Len(t, common.CertificateFingerprint(first), 64)
 }
 
-func TestPinnedTLSConfigValidatesFingerprint(t *testing.T) {
-	_, err := common.PinnedTLSConfig("not-hex")
+func TestParseCertificateFingerprint(t *testing.T) {
+	_, err := common.ParseCertificateFingerprint("not-hex")
 	require.Error(t, err)
-	_, err = common.PinnedTLSConfig("AB:CD")
+	_, err = common.ParseCertificateFingerprint("AB:CD")
 	require.Error(t, err)
 
 	dir := t.TempDir()
 	cert, err := common.LoadOrCreateCertificate(filepath.Join(dir, "c.pem"), filepath.Join(dir, "k.pem"))
 	require.NoError(t, err)
-	_, err = common.PinnedTLSConfig(common.CertificateFingerprint(cert))
+	fingerprint := common.CertificateFingerprint(cert)
+	digest, err := common.ParseCertificateFingerprint(fingerprint)
 	require.NoError(t, err)
+	require.Equal(t, fingerprint, hex.EncodeToString(digest))
+	digest, err = common.ParseCertificateFingerprint(" " + strings.ToUpper(fingerprint[:2]+":"+fingerprint[2:]) + "\n")
+	require.NoError(t, err)
+	require.Equal(t, fingerprint, hex.EncodeToString(digest))
 }
