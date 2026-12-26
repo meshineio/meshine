@@ -23,7 +23,7 @@ func UnixSocketURI(path string) string {
 
 // ConnectMachineRealmQUIC connects to realm's machine: directly over QUIC or WebTransport for
 // a standalone machine the CLI resolved (see SetStandaloneTargetFor), otherwise through
-// the cloud over QUIC. Every call stays on that connection.
+// the cloud. Every call stays on that connection.
 func ConnectMachineRealmQUIC(ctx context.Context, realm, cfgDirectory string) (*MachineConn, error) {
 	return connectMachineRealm(ctx, realm, cfgDirectory, true)
 }
@@ -54,10 +54,6 @@ func connectMachineRealm(ctx context.Context, realm, cfgDirectory string, routed
 		return nil, fmt.Errorf("failed to create authenticator: %w", err)
 	}
 
-	connection, err := xconn.DialQUICWithTLS(ctx, common.CloudQUICAddress(), common.CloudQUICTLSConfig())
-	if err != nil {
-		return nil, err
-	}
 	client := &xconn.Client{
 		Authenticator:  authenticator,
 		SerializerSpec: xconn.MsgPackSerializerSpec,
@@ -66,12 +62,11 @@ func connectMachineRealm(ctx context.Context, realm, cfgDirectory string, routed
 	if !routedOnly {
 		client.Direct = &xconn.DirectConfig{ICEServers: ICEServers()}
 	}
-	session, err := connection.OpenSession(ctx, realm, client)
+	session, err := client.Connect(ctx, common.CloudURL(), realm)
 	if err != nil {
-		_ = connection.Close()
 		return nil, err
 	}
-	return &MachineConn{Session: session, closeConn: connection.Close, close: session.Close}, nil
+	return &MachineConn{Session: session}, nil
 }
 
 // ICEServers returns the STUN server plus, when DESKCONN_TURN_URL is set, a TURN server

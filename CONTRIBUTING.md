@@ -60,8 +60,8 @@ DeskConn Hub don't import each other.
   (`_linux.go`, `_darwin.go`, `_windows.go`, `_unix.go`).
 - Procedure names, roles, permissions, config paths and wire formats are shared with machines,
   apps and the Hub running other versions. Moving code must not change them.
-- `cloudQUICAddress` is set at build time with
-  `-ldflags "-X github.com/xconnio/deskconn/internal/common.cloudQUICAddress=host:port"`: keep it
+- `cloudURL` is set at build time with
+  `-ldflags "-X github.com/xconnio/deskconn/internal/common.cloudURL=xconn://host:port"`: keep it
   in `internal/common`.
 
 ## Features

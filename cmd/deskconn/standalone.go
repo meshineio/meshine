@@ -45,8 +45,10 @@ func addStandaloneMachine(cfgDirectory string, machine common.StandaloneMachine)
 	if u.Scheme == connectivity.SchemeYamux && machine.CertHash != "" {
 		return &usageError{msg: "--cert-hash is for quic:// and https:// URLs: yamux has no TLS"}
 	}
-	if _, err := connectivity.StandaloneTLSConfig(machine.CertHash); err != nil {
-		return err
+	if machine.CertHash != "" {
+		if _, err := common.ParseCertificateFingerprint(machine.CertHash); err != nil {
+			return err
+		}
 	}
 	if machine.Username == "" {
 		machine.Username = common.CurrentUsername()

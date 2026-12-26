@@ -3,8 +3,6 @@ package connectivity_test
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"io"
 	"net"
 	"path/filepath"
@@ -60,11 +58,8 @@ func TestStandaloneServesApplicationAndStopsRelays(t *testing.T) {
 	}).SendContext(ctx).Err)
 	identity, err := api.GenerateSelfSignedTLSConfig()
 	require.NoError(t, err)
-	cert, err := x509.ParseCertificate(identity.Certificates[0].Certificate[0])
-	require.NoError(t, err)
-	roots := x509.NewCertPool()
-	roots.AddCert(cert)
-	trust := &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots}
+	client := &api.Client{RootCertificates: identity.Certificates[0].Certificate,
+		Authenticator: auth.NewWAMPCRAAuthenticator("carol", "password", nil)}
 	quicAddress, wtAddress := unusedUDPAddress(t), unusedUDPAddress(t)
 	stopped := make(chan error, 1)
 	serving, stop := context.WithCancel(ctx)
@@ -89,34 +84,25 @@ func TestStandaloneServesApplicationAndStopsRelays(t *testing.T) {
 			&app.StandaloneConfig{QUICAddress: quicAddress, WebTransportAddress: wtAddress, TLSConfig: identity,
 				Realm: standaloneTestRealm, Passwords: map[string]string{"carol": "password"}})
 	}()
-	var quic *api.QUICSession
+	var quic *api.Session
 	require.Eventually(t, func() bool {
 		attempt, release := context.WithTimeout(ctx, 100*time.Millisecond)
 		defer release()
-		quic, err = api.ConnectQUIC(attempt, quicAddress, standaloneTestRealm, &api.QUICDialerConfig{
-			TLSConfig: trust, Authenticator: auth.NewWAMPCRAAuthenticator("carol", "password", nil)})
+		quic, err = client.Connect(attempt, "quic://"+quicAddress, standaloneTestRealm)
 		return err == nil
 	}, 3*time.Second, 20*time.Millisecond)
-	defer quic.Connection().Close()
 	defer quic.Close()
-	wt, err := api.ConnectWebTransport(
-		ctx,
-		"https://"+wtAddress+app.WebTransportPath,
-		standaloneTestRealm,
-		&api.WebTransportDialerConfig{
-			TLSClientConfig: trust, Authenticator: auth.NewWAMPCRAAuthenticator("carol", "password", nil)},
-	)
+	wt, err := client.Connect(ctx, "https://"+wtAddress+app.WebTransportPath, standaloneTestRealm)
 	require.NoError(t, err)
-	defer wt.Connection().Close()
 	defer wt.Close()
-	for _, session := range []*api.Session{quic.Session, wt.Session} {
+	for _, session := range []*api.Session{quic, wt} {
 		require.Eventually(t, func() bool {
 			response := session.Call("com.deskconn.echo").Arg("hello").SendContext(ctx)
 			return response.Err == nil && response.ArgStringOr(0, "") == "hello"
 		}, time.Second, 10*time.Millisecond)
 	}
 	rtc, err := api.ConnectWebRTCContext(ctx, &api.WebRTCClientConfig{
-		Session: quic.Session, Realm: standaloneTestRealm, Serializer: api.MsgPackSerializerSpec,
+		Session: quic, Realm: standaloneTestRealm, Serializer: api.MsgPackSerializerSpec,
 		Authenticator:        auth.NewWAMPCRAAuthenticator("carol", "password", nil),
 		ProcedureWebRTCOffer: app.ProcedureWebRTCOffer, TopicAnswererOnCandidate: app.TopicAnswererOnCandidate,
 		TopicOffererOnCandidate: app.TopicOffererOnCandidate,
@@ -125,7 +111,7 @@ func TestStandaloneServesApplicationAndStopsRelays(t *testing.T) {
 	defer rtc.Connection().Close()
 	defer rtc.Close()
 	content := bytes.Repeat([]byte{0, 255, 3, 128}, 384*1024)
-	for _, session := range []*api.Session{quic.Session, wt.Session, rtc.Session} {
+	for _, session := range []*api.Session{quic, wt, rtc.Session} {
 		result := session.Call("com.deskconn.transfer").Arg("report.bin").
 			Arg(api.ReadStream(io.NopCloser(bytes.NewReader(content)))).SendContext(ctx)
 		require.NoError(t, result.Err)

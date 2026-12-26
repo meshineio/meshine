@@ -2,8 +2,6 @@ package connectivity_test
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"io"
 	"net"
@@ -76,9 +74,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 		{URI: "com.deskconn.", MatchPolicy: "prefix", AllowCall: true, DiscloseCaller: true}}}}
 	require.NoError(t, cloudRouter.AddRealm(deviceRealm, &api.RealmConfig{AutoDiscloseCaller: true, Meta: true,
 		Roles: guests}))
-	listener, err := api.NewServer(cloudRouter, cloudPolicy{}, nil).ListenQUIC(ctx, "127.0.0.1:0", nil)
-	require.NoError(t, err)
-	defer listener.Close()
+	hub := startHub(ctx, t, cloudRouter)
 	bobPublic, bobPrivate, err := auth.GenerateCryptoSignKeyPair()
 	require.NoError(t, err)
 	carolPrincipal := app.CryptosignPrincipal{AuthID: keptUser, AuthorizedKeys: []string{"carol-key"},
@@ -121,8 +117,7 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 	require.NoError(t, os.WriteFile(credentialsPath, data, 0600))
 	principalsPath := filepath.Join(directory, "principals.json")
 	config := &app.CloudConfig{
-		Address: listener.Address, TLSConfig: &tls.Config{ServerName: hubName, MinVersion: tls.VersionTLS13},
-		RootCertificates: [][]byte{listener.Certificate}, MachineID: machineID,
+		URL: hub.url(), RootCertificates: hub.roots(), MachineID: machineID,
 		CredentialsFile: credentialsPath, PrincipalsFile: principalsPath,
 		ProcedureListKeys: procedureKeys, TopicAccessChanged: topicChanged,
 		ICEServers:    []api.WebRTCICEServer{{URLs: []string{unreachableSTUN}}},
@@ -142,9 +137,6 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 			}}
 		_ = app.Run(runContext, application, config)
 	}()
-	accepted, _, err := listener.AcceptConnection(ctx)
-	require.NoError(t, err)
-	defer accepted.Close()
 	require.Eventually(t, func() bool {
 		principals, err := app.ReadPrincipalsFromFile(principalsPath)
 		return err == nil && len(principals) == 2 && principals[0].AuthID == revokedUser
@@ -169,20 +161,14 @@ func TestRevokedUserIsCutOff(t *testing.T) {
 	carolStream := holdStream(ctx, t, carol)
 
 	// Bob directly too, over the path the machine advertises.
-	tlsConfig := &tls.Config{ServerName: hubName, MinVersion: tls.VersionTLS13, RootCAs: x509.NewCertPool()}
-	certificate, err := x509.ParseCertificate(listener.Certificate)
-	require.NoError(t, err)
-	tlsConfig.RootCAs.AddCert(certificate)
 	bobAuthenticator, err := auth.NewCryptoSignAuthenticator(revokedUser, bobPrivate, nil)
 	require.NoError(t, err)
 	connectDirect := func() (*api.Session, error) {
-		connection, err := api.DialQUICWithTLS(ctx, listener.Address, tlsConfig)
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = connection.Close() })
-		return connection.OpenSession(ctx, deviceRealm, &api.Client{
-			Authenticator: bobAuthenticator, SerializerSpec: api.MsgPackSerializerSpec,
+		client := &api.Client{
+			Authenticator: bobAuthenticator, SerializerSpec: api.MsgPackSerializerSpec, RootCertificates: hub.roots(),
 			Direct: &api.DirectConfig{ICEServers: []api.WebRTCICEServer{}},
-		})
+		}
+		return client.Connect(ctx, hub.url(), deviceRealm)
 	}
 	bobDirect, err := connectDirect()
 	require.NoError(t, err)

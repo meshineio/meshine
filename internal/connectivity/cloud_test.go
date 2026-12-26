@@ -3,7 +3,6 @@ package connectivity_test
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -28,7 +27,6 @@ const (
 
 	machineAuthID = "edge"
 	machineID     = "machine"
-	hubName       = "localhost"
 	procedureKeys = "keys"
 	topicChanged  = "changed"
 	appPrefix     = "com.deskconn."
@@ -86,6 +84,42 @@ func (cloudPolicy) Authenticate(request auth.Request) (auth.Response, error) {
 	return auth.NewResponse(request.AuthID(), "trusted", 0)
 }
 
+// testHub is a cloud router's QUIC listener, which can go away and come back.
+type testHub struct {
+	server   *api.Server
+	identity tls.Certificate
+	listener *api.QUICListener
+}
+
+func startHub(ctx context.Context, t *testing.T, router *api.Router) *testHub {
+	t.Helper()
+	identity, err := api.GenerateSelfSignedTLSConfig()
+	require.NoError(t, err)
+	hub := &testHub{server: api.NewServer(router, cloudPolicy{}, nil), identity: identity.Certificates[0]}
+	hub.listener, err = hub.server.ListenQUIC(ctx, "127.0.0.1:0", &hub.identity)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = hub.listener.Close() })
+	return hub
+}
+
+func (h *testHub) url() string { return "quic://" + h.listener.Address }
+
+func (h *testHub) roots() [][]byte { return h.identity.Certificate }
+
+// restart ends every connection to the hub, then listens on the same address again.
+func (h *testHub) restart(ctx context.Context, t *testing.T) {
+	t.Helper()
+	address := h.listener.Address
+	require.NoError(t, h.listener.Close())
+	require.Eventually(t, func() bool {
+		listener, err := h.server.ListenQUIC(ctx, address, &h.identity)
+		if err == nil {
+			h.listener = listener
+		}
+		return err == nil
+	}, 3*time.Second, 10*time.Millisecond)
+}
+
 func TestCloudAttachmentLifecycle(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -93,9 +127,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	defer cloudRouter.Close()
 	require.NoError(t, cloudRouter.AddRealm(deviceRealm, &api.RealmConfig{AutoDiscloseCaller: true, Meta: true}))
-	listener, err := api.NewServer(cloudRouter, cloudPolicy{}, nil).ListenQUIC(ctx, "127.0.0.1:0", nil)
-	require.NoError(t, err)
-	defer listener.Close()
+	hub := startHub(ctx, t, cloudRouter)
 	keyExpiry := time.Now().Add(time.Hour).Unix()
 	alice := app.CryptosignPrincipal{AuthID: userAuthID, AuthorizedKeys: []string{"key1"}, AuthRole: "owner",
 		KeyExpiresAt: map[string]int64{"key1": keyExpiry * 1000}}
@@ -148,8 +180,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 				}
 			}
 		},
-		Address: listener.Address, TLSConfig: &tls.Config{ServerName: hubName, MinVersion: tls.VersionTLS13},
-		RootCertificates: [][]byte{listener.Certificate}, MachineID: machineID,
+		URL: hub.url(), RootCertificates: hub.roots(), MachineID: machineID,
 		CredentialsFile: credentialsPath, PrincipalsFile: principalsPath,
 		ProcedureListKeys: procedureKeys, TopicAccessChanged: topicChanged,
 		ICEServers:    []api.WebRTCICEServer{{URLs: []string{unreachableSTUN}}},
@@ -172,9 +203,6 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 			}}
 		finished <- app.Run(runContext, application, config)
 	}()
-	accepted, _, err := listener.AcceptConnection(ctx)
-	require.NoError(t, err)
-	defer accepted.Close()
 	require.Eventually(t, func() bool {
 		principals, err := app.ReadPrincipalsFromFile(principalsPath)
 		return err == nil && len(principals) == 2 && principals[0].AuthID == userAuthID &&
@@ -264,17 +292,11 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 
 	// A client of XConn's managed path reaches the device directly too, as it advertises with
 	// Expose, and gets the same procedures and streams there.
-	tlsConfig := &tls.Config{ServerName: hubName, MinVersion: tls.VersionTLS13, RootCAs: x509.NewCertPool()}
-	certificate, err := x509.ParseCertificate(listener.Certificate)
-	require.NoError(t, err)
-	tlsConfig.RootCAs.AddCert(certificate)
-	connection, err := api.DialQUICWithTLS(ctx, listener.Address, tlsConfig)
-	require.NoError(t, err)
-	defer connection.Close()
-	managed, err := connection.OpenSession(ctx, deviceRealm, &api.Client{
-		Authenticator: bobAuthenticator, SerializerSpec: api.MsgPackSerializerSpec,
+	managedClient := &api.Client{
+		Authenticator: bobAuthenticator, SerializerSpec: api.MsgPackSerializerSpec, RootCertificates: hub.roots(),
 		Direct: &api.DirectConfig{ICEServers: []api.WebRTCICEServer{}},
-	})
+	}
+	managed, err := managedClient.Connect(ctx, hub.url(), deviceRealm)
 	require.NoError(t, err)
 	defer managed.Close()
 	require.Eventually(t, func() bool { return managed.Path() == api.PathDirect }, 10*time.Second, 10*time.Millisecond)
@@ -282,13 +304,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	checkStream(managed)
 	require.NoError(t, managed.Close())
 	// One that stays on its direct path while the Hub goes away, below.
-	survivorConnection, err := api.DialQUICWithTLS(ctx, listener.Address, tlsConfig)
-	require.NoError(t, err)
-	defer survivorConnection.Close()
-	managedSurvivor, err := survivorConnection.OpenSession(ctx, deviceRealm, &api.Client{
-		Authenticator: bobAuthenticator, SerializerSpec: api.MsgPackSerializerSpec,
-		Direct: &api.DirectConfig{ICEServers: []api.WebRTCICEServer{}},
-	})
+	managedSurvivor, err := managedClient.Connect(ctx, hub.url(), deviceRealm)
 	require.NoError(t, err)
 	defer managedSurvivor.Close()
 	require.Eventually(t, func() bool { return managedSurvivor.Path() == api.PathDirect },
@@ -333,11 +349,7 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	require.Error(t, err)
 	require.Regexp(t, rejectedSession, err.Error())
 	// The Hub goes away, as when it restarts: the device's and the client's connections to it end.
-	require.NoError(t, accepted.Close())
-	require.NoError(t, survivorConnection.Close())
-	reconnected, _, err := listener.AcceptConnection(ctx)
-	require.NoError(t, err)
-	defer reconnected.Close()
+	hub.restart(ctx, t)
 	require.Eventually(t, func() bool {
 		reply := caller.Call("com.deskconn.echo").Arg("reconnected").SendContext(ctx)
 		return reply.Err == nil && reply.ArgStringOr(0, "") == "reconnected"
@@ -354,14 +366,11 @@ func TestCloudAttachmentLifecycle(t *testing.T) {
 	// desk detach removes the credentials, and the router ends the machine's session: it waits to
 	// be attached again.
 	require.NoError(t, os.Remove(credentialsPath))
-	require.NoError(t, reconnected.Close())
+	hub.restart(ctx, t)
 	_, err = os.Stat(principalsPath)
 	require.NoError(t, err)
 	time.Sleep(100 * time.Millisecond)
 	require.NoError(t, os.WriteFile(credentialsPath, data, 0600))
-	reattached, _, err := listener.AcceptConnection(ctx)
-	require.NoError(t, err)
-	defer reattached.Close()
 	require.Eventually(t, func() bool {
 		reply := caller.Call("com.deskconn.echo").Arg("reattached").SendContext(ctx)
 		return reply.Err == nil && reply.ArgStringOr(0, "") == "reattached"
@@ -403,8 +412,10 @@ func TestCloudReconnectStopsDuringRetryDelay(t *testing.T) {
 			defer session.Close()
 			directory := t.TempDir()
 			credentialsPath := filepath.Join(directory, "credentials.json")
+			_, private, err := auth.GenerateCryptoSignKeyPair()
+			require.NoError(t, err)
 			credentials, err := json.Marshal(app.Credentials{
-				Realm: deviceRealm, AuthID: machineAuthID, PrivateKey: "unused",
+				Realm: deviceRealm, AuthID: machineAuthID, PrivateKey: private,
 			})
 
 			require.NoError(t, err)
@@ -414,7 +425,7 @@ func TestCloudReconnectStopsDuringRetryDelay(t *testing.T) {
 			finished := make(chan error, 1)
 			go func() {
 				finished <- app.Run(ctx, &app.App{Session: session, Prefixes: []string{appPrefix}}, &app.CloudConfig{
-					Address: "127.0.0.1:1", MachineID: machineID,
+					URL: "quic://127.0.0.1:1", MachineID: machineID,
 					CredentialsFile: credentialsPath, PrincipalsFile: filepath.Join(directory, "principals.json"),
 					ProcedureListKeys: procedureKeys, RootCertificates: [][]byte{[]byte("invalid certificate")},
 					RetryInterval: retry, OnError: func(err error) { failures <- err },
@@ -427,7 +438,7 @@ func TestCloudReconnectStopsDuringRetryDelay(t *testing.T) {
 			for range attempts {
 				select {
 				case err := <-failures:
-					require.ErrorContains(t, err, "x509")
+					require.ErrorContains(t, err, "invalid root certificate")
 				case <-ctx.Done():
 					t.Fatal("cloud attempt did not report its initialization failure")
 				}

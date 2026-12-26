@@ -101,7 +101,7 @@ func startTestCloud(t *testing.T) *testCloud {
 	raw, err := server.ListenAndServeRawSocket(xconn.NetworkTCP, "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = raw.Close() })
-	t.Setenv("DESKCONN_CLOUD_QUIC_ADDRESS", quic.Address)
+	t.Setenv("DESKCONN_CLOUD_URL", quic.Address)
 
 	cfgDirectory := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(cfgDirectory, "id_ed25519"),

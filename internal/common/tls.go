@@ -24,7 +24,7 @@ import (
 const localhostName = "localhost"
 
 // selfSignedValidity is how long a generated self-signed certificate is valid. Clients pin
-// its fingerprint (see PinnedTLSConfig), so it is long-lived rather than rotated.
+// its fingerprint (see ConnectStandalone), so it is long-lived rather than rotated.
 const selfSignedValidity = 10 * 365 * 24 * time.Hour
 
 // LoadOrCreateCertificate loads the PEM certificate and key in certFile and keyFile, first
@@ -106,35 +106,12 @@ func CertificateFingerprint(cert tls.Certificate) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// normalizeFingerprint accepts a hex SHA-256 fingerprint in any case, with or without colons.
-func normalizeFingerprint(fingerprint string) (string, error) {
-	fp := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(fingerprint), ":", ""))
-	if b, err := hex.DecodeString(fp); err != nil || len(b) != sha256.Size {
-		return "", fmt.Errorf("invalid certificate fingerprint %q: want a hex SHA-256", fingerprint)
+// ParseCertificateFingerprint returns the digest of a hex SHA-256 fingerprint (see
+// CertificateFingerprint) in any case, with or without colons.
+func ParseCertificateFingerprint(fingerprint string) ([]byte, error) {
+	digest, err := hex.DecodeString(strings.ReplaceAll(strings.TrimSpace(fingerprint), ":", ""))
+	if err != nil || len(digest) != sha256.Size {
+		return nil, fmt.Errorf("invalid certificate fingerprint %q: want a hex SHA-256", fingerprint)
 	}
-	return fp, nil
-}
-
-// PinnedTLSConfig returns a client TLS config that accepts only a server certificate whose
-// SHA-256 fingerprint (see CertificateFingerprint) is fingerprint, self-signed or not.
-func PinnedTLSConfig(fingerprint string) (*tls.Config, error) {
-	want, err := normalizeFingerprint(fingerprint)
-	if err != nil {
-		return nil, err
-	}
-	return &tls.Config{
-		// Verification is replaced by the fingerprint check below.
-		InsecureSkipVerify: true, //nolint:gosec
-		// VerifyConnection, unlike VerifyPeerCertificate, also runs on resumed sessions.
-		VerifyConnection: func(state tls.ConnectionState) error {
-			if len(state.PeerCertificates) == 0 {
-				return errors.New("server presented no certificate")
-			}
-			sum := sha256.Sum256(state.PeerCertificates[0].Raw)
-			if got := hex.EncodeToString(sum[:]); got != want {
-				return fmt.Errorf("server certificate fingerprint %s does not match the pinned %s", got, want)
-			}
-			return nil
-		},
-	}, nil
+	return digest, nil
 }

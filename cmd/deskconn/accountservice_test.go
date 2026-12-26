@@ -75,7 +75,7 @@ func startDeviceLogin(t *testing.T, finish map[string]any) {
 	listener, err := server.ListenQUIC(t.Context(), "127.0.0.1:0", nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
-	t.Setenv("DESKCONN_CLOUD_QUIC_ADDRESS", listener.Address)
+	t.Setenv("DESKCONN_CLOUD_URL", listener.Address)
 }
 
 func TestAccountServiceLoginApproved(t *testing.T) {

@@ -131,7 +131,7 @@ func startCloud(t *testing.T, f *fakeCloud) {
 	t.Cleanup(func() { _ = listener.Close() })
 
 	setTestHome(t)
-	t.Setenv("DESKCONN_CLOUD_QUIC_ADDRESS", listener.Address)
+	t.Setenv("DESKCONN_CLOUD_URL", listener.Address)
 	deskconn.SetCloud(f.cloud())
 	t.Cleanup(func() { deskconn.SetCloud(nil) })
 }

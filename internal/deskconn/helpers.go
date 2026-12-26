@@ -209,20 +209,8 @@ func ConnectCloudAnonymous(ctx context.Context, authid string) (*xconn.Session, 
 }
 
 func connectCloud(ctx context.Context, authenticator auth.ClientAuthenticator) (*xconn.Session, error) {
-	quicSess, err := xconn.ConnectQUIC(ctx, common.CloudQUICAddress(), common.Realm,
-		&xconn.QUICDialerConfig{
-			Authenticator: authenticator,
-			TLSConfig:     common.CloudQUICTLSConfig(),
-		})
-	if err != nil {
-		return nil, err
-	}
-
-	common.SafeGo(func() {
-		<-quicSess.Done()
-		_ = quicSess.Connection().Close()
-	})
-	return quicSess.Session, nil
+	client := &xconn.Client{Authenticator: authenticator}
+	return client.Connect(ctx, common.CloudURL(), common.Realm)
 }
 
 func RemoveCredentialsFiles(cfgDirectory string) error {

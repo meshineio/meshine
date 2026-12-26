@@ -70,8 +70,7 @@ func DaemonCloudConfig(cfgDirectory string) (*xconnd.CloudConfig, error) {
 		return nil, err
 	}
 	return &xconnd.CloudConfig{
-		Address:            common.CloudQUICAddress(),
-		TLSConfig:          common.CloudQUICTLSConfig(),
+		URL:                common.CloudURL(),
 		ProcedureListKeys:  c.ProcedureListKeys,
 		TopicAccessChanged: c.TopicAccessChanged,
 		CredentialsFile:    credentialsFile,

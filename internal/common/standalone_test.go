@@ -108,21 +108,22 @@ func TestStandaloneCertificateVerification(t *testing.T) {
 	quicURL, wtURL, certHash := startStandalone(t, nil, map[string]string{testUser: testPassword})
 	wrongHash := strings.Repeat("0", len(certHash))
 	for _, url := range []string{quicURL, wtURL} {
-		// Self-signed and not pinned: rejected by normal CA verification.
-		_, err := connectStandalone(t, &common.StandaloneTarget{URL: url, AuthID: testUser, Password: testPassword})
-		require.Error(t, err, url)
+		// Not pinned: any certificate is accepted on loopback, where the traffic stays on this machine.
+		conn, err := connectStandalone(t, &common.StandaloneTarget{URL: url, AuthID: testUser, Password: testPassword})
+		require.NoError(t, err, url)
+		require.NoError(t, conn.Close())
 
-		// Pinned to another certificate: rejected.
+		// Pinned to another certificate: rejected, on loopback too.
 		_, err = connectStandalone(t, &common.StandaloneTarget{URL: url, CertHash: wrongHash, AuthID: testUser,
 			Password: testPassword})
-		require.ErrorContains(t, err, "does not match", url)
+		require.ErrorContains(t, err, "fingerprint mismatch", url)
 
 		// Pinned, in the colon-separated uppercase form some tools print: accepted.
 		var pairs []string
 		for i := 0; i < len(certHash); i += 2 {
 			pairs = append(pairs, strings.ToUpper(certHash[i:i+2]))
 		}
-		conn, err := connectStandalone(t, &common.StandaloneTarget{URL: url, CertHash: strings.Join(pairs, ":"),
+		conn, err = connectStandalone(t, &common.StandaloneTarget{URL: url, CertHash: strings.Join(pairs, ":"),
 			AuthID: testUser, Password: testPassword})
 		require.NoError(t, err, url)
 		_ = conn.Close()

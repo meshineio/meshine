@@ -2,8 +2,6 @@ package connectivity
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -36,8 +34,8 @@ const (
 // CloudConfig describes the cloud router the machine is served through, in its own realm
 // (Credentials.Realm).
 type CloudConfig struct {
-	Address          string
-	TLSConfig        *tls.Config
+	URL string
+	// RootCertificates, if set, are the DER certificates to trust instead of the system's.
 	RootCertificates [][]byte
 	// ProcedureListKeys lists who may connect, as CryptosignPrincipals with key expiries in Unix
 	// milliseconds; TopicAccessChanged is published when that changes. Both are in the
@@ -62,7 +60,7 @@ func DefaultICEServers() []api.WebRTCICEServer {
 // Run waits for attachment, reconnects cloud sessions, and maintains direct-client authorization.
 // All remote transport, crypto and WAMP processing are provided by Rust.
 func Run(ctx context.Context, app *App, config *CloudConfig) error {
-	if config == nil || app == nil || app.Session == nil || config.Address == "" {
+	if config == nil || app == nil || app.Session == nil || config.URL == "" {
 		return fmt.Errorf("cloud configuration and application are required")
 	}
 
@@ -259,35 +257,15 @@ func cloudCycle(
 	defer cancel()
 	initialization, stopInitialization := context.WithTimeout(ctx, 15*time.Second)
 	defer stopInitialization()
-	tlsConfig := config.TLSConfig
-	if config.RootCertificates != nil {
-		if tlsConfig == nil {
-			tlsConfig = &tls.Config{MinVersion: tls.VersionTLS13}
-		} else {
-			tlsConfig = tlsConfig.Clone()
-		}
-		tlsConfig.RootCAs = x509.NewCertPool()
-		for _, der := range config.RootCertificates {
-			certificate, err := x509.ParseCertificate(der)
-			if err != nil {
-				return err
-			}
-			tlsConfig.RootCAs.AddCert(certificate)
-		}
-	}
-	connection, err := api.DialQUICWithTLS(initialization, config.Address, tlsConfig)
-	if err != nil {
-		return err
-	}
-	defer connection.Close()
 	authenticator, err := auth.NewCryptoSignAuthenticator(credentials.AuthID, credentials.PrivateKey, nil)
 	if err != nil {
 		return err
 	}
 	// The device is what clients connect to directly: it advertises itself with Expose below
 	// and never looks for a direct path of its own.
-	client := &api.Client{SerializerSpec: api.MsgPackSerializerSpec, Authenticator: authenticator, RoutedOnly: true}
-	device, err := connection.OpenSession(initialization, credentials.Realm, client)
+	client := &api.Client{SerializerSpec: api.MsgPackSerializerSpec, Authenticator: authenticator, RoutedOnly: true,
+		RootCertificates: config.RootCertificates}
+	device, err := client.Connect(initialization, config.URL, credentials.Realm)
 	if err != nil {
 		return err
 	}
@@ -312,7 +290,7 @@ func cloudCycle(
 		return err
 	}
 	routeContext := fmt.Sprintf("hub=%s realm=%s procedures=%q prefixes=%q",
-		config.Address, credentials.Realm, app.Procedures, app.Prefixes)
+		config.URL, credentials.Realm, app.Procedures, app.Prefixes)
 	log.Debugf("Registering Deskconn Hub routes: %s", routeContext)
 	registrationStart := time.Now()
 	bridge, err := NewBridge(ctx, device, app)
@@ -347,7 +325,7 @@ func cloudCycle(
 		keepDirect(endpoint)
 	}
 	stopInitialization()
-	log.Infof("serving deskconn through the Deskconn Hub at quic://%s (realm %s)", config.Address, credentials.Realm)
+	log.Infof("serving deskconn through the Deskconn Hub at %s (realm %s)", config.URL, credentials.Realm)
 	if config.OnCloudSession != nil {
 		go config.OnCloudSession(ctx, device, machineID, credentials)
 	}

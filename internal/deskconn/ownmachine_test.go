@@ -114,7 +114,7 @@ func TestDaemonCallsOwnMachineThroughCloudSignedIn(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "id_ed25519"), []byte(key+" user-1"), 0o600))
 	// No cloud to reach: the call fails rather than go to the own session.
-	t.Setenv("DESKCONN_CLOUD_QUIC_ADDRESS", "127.0.0.1:1")
+	t.Setenv("DESKCONN_CLOUD_URL", "127.0.0.1:1")
 	callers, clients := serveOwnMachineClients(t, dir)
 	clients.Login()
 

@@ -13,17 +13,18 @@ Run your own cloud, then build `deskconn` pointed at it.
 ### 2. Build the binaries against it
 
 ```bash
-make build CLOUD_QUIC_ADDRESS=127.0.0.1:8081   # builds bin/deskconn and bin/desk
+make build CLOUD_URL=127.0.0.1:8081   # builds bin/deskconn and bin/desk
 ```
 
-`CLOUD_QUIC_ADDRESS` is the router's QUIC address, baked in as the default. For a stack on another machine, use its
-`host:port`. Local addresses (`127.0.0.1`, `localhost`, `::1`) skip TLS verification, because the local router uses a
-self-signed certificate; any other host needs a router certificate the client trusts.
+`CLOUD_URL` is the router's URL, baked in as the default. For a stack on another machine, use its `host:port`, which
+means `xconn://host:port`: it connects over QUIC, or over yamux on the same TCP port where UDP is blocked. Local
+addresses (`127.0.0.1`, `localhost`, `::1`) skip TLS verification, because the local router uses a self-signed
+certificate; any other host needs a router certificate the client trusts.
 
-Setting `DESKCONN_CLOUD_QUIC_ADDRESS` at runtime overrides the built-in address without rebuilding:
+Setting `DESKCONN_CLOUD_URL` at runtime overrides the built-in address without rebuilding:
 
 ```bash
-DESKCONN_CLOUD_QUIC_ADDRESS=127.0.0.1:8081 desk ls
+DESKCONN_CLOUD_URL=127.0.0.1:8081 desk ls
 ```
 
 WebRTC uses a public STUN server only. To also relay through your own TURN server, set it in the environment.

@@ -1,6 +1,6 @@
-# Router the binaries connect to by default, e.g. `make build CLOUD_QUIC_ADDRESS=127.0.0.1:8081`
-CLOUD_QUIC_ADDRESS ?=
-LDFLAGS := $(if $(CLOUD_QUIC_ADDRESS),-X github.com/xconnio/deskconn/internal/common.cloudQUICAddress=$(CLOUD_QUIC_ADDRESS))
+# Router the binaries connect to by default, e.g. `make build CLOUD_URL=127.0.0.1:8081`
+CLOUD_URL ?=
+LDFLAGS := $(if $(CLOUD_URL),-X github.com/xconnio/deskconn/internal/common.cloudURL=$(CLOUD_URL))
 
 # The SDK installer configures pkg-config; an explicit SDK directory is optional.
 ifdef XCONN_SDK_DIR
@@ -15,7 +15,7 @@ native-check:
 native-sdk:
 	@set -e; script=$$(mktemp); \
 	trap 'rm -f "$$script"' EXIT; \
-	curl -fLsS https://raw.githubusercontent.com/xconnio/xconn/v0.10.0/scripts/install-xconn-sdk.sh -o "$$script"; \
+	curl -fLsS https://raw.githubusercontent.com/xconnio/xconn/v0.11.2/scripts/install-xconn-sdk.sh -o "$$script"; \
 	sh "$$script"
 
 # 'desk' is reserved by Windows for Display Settings (desk.cpl) and can't be safely

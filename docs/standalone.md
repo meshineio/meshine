@@ -95,7 +95,8 @@ desk file cp ./notes.txt office:/tmp/notes.txt
 `--username` defaults to your user name on the client. Leave out `--private-key` to be asked for the user's
 password instead, which `desk machine add` saves in `~/.deskconn/config.yml` (readable only by you) beside any
 private key, so connecting never asks. Leave out `--cert-hash` to verify the machine's certificate against the
-system's trusted CAs instead of pinning it. `--url yamux://203.0.113.5:18080` connects over yamux instead, for
+system's trusted CAs instead of pinning it, except on this machine's own loopback address, where any certificate is
+accepted. `--url yamux://203.0.113.5:18080` connects over yamux instead, for
 networks that block UDP; it has no TLS, so there's no certificate to pin. `--url https://host:port` connects over
 WebTransport. `desk machine remove office` removes the machine from the client again.
 
