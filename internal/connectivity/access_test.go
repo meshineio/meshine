@@ -1,6 +1,7 @@
 package connectivity_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -57,6 +58,22 @@ func TestAccessRevocationIsKept(t *testing.T) {
 	again, err := app.OpenAccess(path)
 	require.NoError(t, err)
 	require.True(t, again.Allowed(userAnn))
+}
+
+// A change that couldn't be saved is saved with the next update, even one that changes nothing.
+func TestAccessSavesAFailedChangeLater(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "revoked-access.json")
+	access, err := app.OpenAccess(path)
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Join(path, "taken"), 0700))
+	require.Error(t, access.Revoke(userAnn))
+	require.False(t, access.Allowed(userAnn))
+
+	require.NoError(t, os.RemoveAll(path))
+	require.NoError(t, access.Listed(map[string]bool{userBen: true}, []string{userBen}))
+	reopened, err := app.OpenAccess(path)
+	require.NoError(t, err)
+	require.False(t, reopened.Allowed(userAnn))
 }
 
 func TestAccessFollowsTheCompleteList(t *testing.T) {

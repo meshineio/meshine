@@ -20,6 +20,7 @@ type Access struct {
 	mu       sync.Mutex
 	path     string
 	revoked  map[string]bool
+	unsaved  bool // the last change couldn't be saved
 	watchers []func(listed func(authID string) bool)
 	running  sync.WaitGroup // watchers called and not done
 }
@@ -96,7 +97,7 @@ func (a *Access) update(revoked, granted []string, listed func(string) bool) err
 		return nil
 	}
 	a.mu.Lock()
-	changed := false
+	changed := a.unsaved
 	for _, authID := range granted {
 		if a.revoked[authID] {
 			delete(a.revoked, authID)
@@ -112,6 +113,7 @@ func (a *Access) update(revoked, granted []string, listed func(string) bool) err
 	var err error
 	if changed {
 		err = writePrivateJSON(a.path, append([]string{}, slices.Sorted(maps.Keys(a.revoked))...))
+		a.unsaved = err != nil
 	}
 	watchers := slices.Clone(a.watchers)
 	a.mu.Unlock()

@@ -406,14 +406,13 @@ func listAccess(ctx context.Context, device *api.Session, config *CloudConfig, a
 		}
 	}
 	policy.SetPrincipals(principals)
-	if err = WritePrincipalsToFile(config.PrincipalsFile, principals); err != nil {
-		return err
-	}
-	if err = app.Access.Listed(listed, previous); err != nil {
-		return err
-	}
+	// What changed applies even if it can't be saved: the next listing wouldn't see it as a change.
+	err = errors.Join(
+		WritePrincipalsToFile(config.PrincipalsFile, principals),
+		app.Access.Listed(listed, previous),
+	)
 	endSessions(ctx, append(ended, unlisted(listed, previous)...))
-	return nil
+	return err
 }
 
 // errResourceNotFound is what joining the machine's realm fails with once the machine is

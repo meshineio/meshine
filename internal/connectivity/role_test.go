@@ -161,6 +161,7 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 	bobDirectStream := holdStream(ctx, t, bobDirect)
 
 	accessList.set(ctx, t, bobAs(roleMember))
+	// The list is read only once it's saved: Windows can't replace a file that is open.
 	requireEnds(t, bobDirectStream, "Bob's direct stream")
 	require.Eventually(t, listedWith(roleMember), 5*time.Second, time.Millisecond, "the new role is kept")
 	bobDirect = connectDirect()
@@ -178,7 +179,15 @@ func TestRoleChangeAppliesToOpenAccess(t *testing.T) {
 	reconnected, _, err := listener.AcceptConnection(ctx)
 	require.NoError(t, err)
 	defer reconnected.Close()
-	require.Eventually(t, listedWith(roleOwner), 5*time.Second, time.Millisecond)
 	requireEnds(t, bobDirectStream, "Bob's direct stream with the role from before the reconnection")
-	require.Equal(t, roleOwner, roleOf(connectDirect()))
+	require.Eventually(t, listedWith(roleOwner), 5*time.Second, time.Millisecond)
+	bobDirect = connectDirect()
+	require.Equal(t, roleOwner, roleOf(bobDirect))
+
+	// A change applies even if the list can't be saved, here as a directory is in its place.
+	bobDirectStream = holdStream(ctx, t, bobDirect)
+	require.NoError(t, os.Remove(principalsPath))
+	require.NoError(t, os.MkdirAll(filepath.Join(principalsPath, "taken"), 0700))
+	accessList.set(ctx, t, bobAs(roleMember))
+	requireEnds(t, bobDirectStream, "Bob's direct stream while the list can't be saved")
 }
