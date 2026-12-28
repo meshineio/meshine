@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,8 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+
+	"github.com/xconnio/deskconn/internal/common"
 )
 
 var (
@@ -125,8 +128,14 @@ func (m *Manager) Create(ctx context.Context, opts CreateOptions) (string, error
 	if err != nil {
 		return "", err
 	}
+	env := opts.Env
+	if len(env) == 0 {
+		env = os.Environ()
+	}
+	// The last of a name counts: the daemon may have been started in a session itself.
+	env = append(slices.Clone(env), common.TerminalSessionEnv+"="+id)
 	spec := Spec{Dir: m.dir, ID: id, Owner: opts.Owner, Secret: secret, Command: opts.Command, Args: opts.Args,
-		Env: opts.Env, WorkDir: opts.WorkDir, Cols: opts.Cols, Rows: opts.Rows, HistoryLimit: historyLimit}
+		Env: env, WorkDir: opts.WorkDir, Cols: opts.Cols, Rows: opts.Rows, HistoryLimit: historyLimit}
 	if err := m.spawn(ctx, spec); err != nil {
 		return "", err
 	}
@@ -305,6 +314,23 @@ func (m *Manager) info(ctx context.Context, rec record) (*SessionInfo, error) {
 		return nil, ErrUnavailable
 	}
 	return reply.Info, nil
+}
+
+// Check asks session id's worker whether the session is running, whoever's it is: it's
+// ErrNotFound if it isn't.
+func (m *Manager) Check(ctx context.Context, id string) error {
+	if !validID(id) {
+		return ErrNotFound
+	}
+	rec, err := readRecord(m.dir, id)
+	if errors.Is(err, os.ErrNotExist) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	_, err = m.info(ctx, rec)
+	return err
 }
 
 // WorkDir is the directory owner's session id's shell is in now. It's found from /proc, so

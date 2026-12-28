@@ -59,6 +59,9 @@ const (
 	// credentials go with it, so it can be attached again.
 	ProcedureMachineRefresh = LocalProcedurePrefix + "machine.refresh"
 	ProcedureMachineDetach  = LocalProcedurePrefix + "machine.detach"
+	// ProcedureTerminalOpen takes a persistent terminal session's ID and an absolute path on this
+	// machine, and has the device attached to the session open it (see TerminalOpOpen).
+	ProcedureTerminalOpen = LocalProcedurePrefix + "terminal.open"
 	// ProcedureUpdate and ProcedureUpdateStatus are ProcedureMachineUpdate and
 	// ProcedureMachineVersion for this machine itself, signed in or not, returning the
 	// MachineVersion as a dict. ProcedureUpdateLatest returns the latest release's version.

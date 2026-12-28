@@ -13,7 +13,8 @@ type terminalOp string
 // or TerminalOpTerminate. The machine answers with one TerminalControlMsg: Error and Code set
 // if it refused, otherwise the result. List and terminate end there. Create and attach go on
 // as an attachment: output, then TerminalOpExit or TerminalOpDisplaced, from the machine;
-// input, TerminalOpSize, TerminalOpPing and TerminalOpDetach from the client. The stream
+// input, TerminalOpSize, TerminalOpPing and TerminalOpDetach from the client. The machine may
+// send TerminalOpOpen meanwhile, and clients ignore operations they don't know. The stream
 // closing without either leaves the session running, detached, like TerminalOpDetach.
 //
 // An attachment's output starts with Snapshot bytes that bring a terminal to the session's
@@ -45,7 +46,14 @@ const (
 	// TerminalOpDisplaced is the machine's last message to an attachment another one took
 	// over. The session runs on.
 	TerminalOpDisplaced terminalOp = "displaced"
+	// TerminalOpOpen is the machine asking an attachment's client to open Path, a file or folder
+	// on the machine, as desk open run in the session does. It's not answered.
+	TerminalOpOpen terminalOp = "open"
 )
+
+// TerminalSessionEnv is the environment variable a persistent session's shell has its session's
+// ID in.
+const TerminalSessionEnv = "DESKCONN_SESSION_ID"
 
 // Codes a terminal request is refused with, in TerminalControlMsg.Code.
 const (
@@ -96,6 +104,8 @@ type TerminalControlMsg struct {
 	// PrevSession, in a create with no Dir, is a session of the caller's whose shell's
 	// directory the new one starts in, if it can be found.
 	PrevSession string `json:"prev_session,omitempty"`
+
+	Path string `json:"path,omitempty"` // open: absolute
 }
 
 // TerminalSession describes a running session.

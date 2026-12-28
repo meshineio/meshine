@@ -52,6 +52,7 @@ func main() {
 	topCmds := registerTopCommands(app)
 	notifyCmds := registerNotifyCommands(app, cfgDirectory)
 	shareCmds := registerShareCommands(app)
+	openCmds := registerOpenCommands(app)
 	setupCmd := registerSetupCommand(app)
 	terminalWorkerCmd := app.Command(userd.TerminalWorkerCommand,
 		"Run a persistent terminal session; the daemon starts these").Hidden()
@@ -120,7 +121,8 @@ func main() {
 		dispatchServeCommand(parsedCmd, serveCmds) ||
 		dispatchTopCommand(parsedCmd, topCmds, cfgDirectory) ||
 		dispatchNotifyCommand(parsedCmd, notifyCmds, cfgDirectory) ||
-		dispatchShareCommand(parsedCmd, shareCmds, cfgDirectory)
+		dispatchShareCommand(parsedCmd, shareCmds, cfgDirectory) ||
+		dispatchOpenCommand(parsedCmd, openCmds, cfgDirectory)
 }
 
 // hasRunnableDefaultCommand reports whether command runs one of its subcommands when given none

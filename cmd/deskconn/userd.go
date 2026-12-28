@@ -411,6 +411,7 @@ func registerLocalProcedures(session *xconn.Session, deskconnApis *userd.Deskcon
 		common.ProcedureProxyCat:         userd.ProxyCatHandler(clientSessions, cfgDirectory),
 		common.ProcedureProxyVPNStart:    userd.ProxyVPNStartHandler(deskconnApis),
 		common.ProcedureProxyVPNStop:     userd.ProxyVPNStopHandler(deskconnApis),
+		common.ProcedureTerminalOpen:     userd.TerminalOpenHandler(deskconnApis),
 		common.ProcedureVersion: func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
 			return xconn.NewResult(version)
 		},
