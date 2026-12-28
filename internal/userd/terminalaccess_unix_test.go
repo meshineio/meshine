@@ -3,6 +3,7 @@
 package userd_test
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -193,4 +194,35 @@ func TestCLIStopsWhenAccessRevoked(t *testing.T) {
 	c.wait(t)
 	require.True(t, deskconn.IsTerminalError(c.err, common.TerminalErrDenied), "ended with %v", c.err)
 	require.NotContains(t, c.output.String(), "reconnecting")
+}
+
+// A client that doesn't read the reply to its request doesn't hold up ending others' sessions.
+func TestUnreadReplyDoesNotDelayRevocation(t *testing.T) {
+	for name, req := range map[string]common.TerminalControlMsg{
+		"list":      {Op: common.TerminalOpList},
+		"terminate": {Op: common.TerminalOpTerminate, Session: strings.Repeat("0", 32)},
+		"unknown":   {Op: common.TerminalOpPing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, cfg := terminalDaemon(t)
+			access := followedAccess(t, d, cfg)
+			detachedTerminal(t, d, terminalOwner)
+
+			client, server := net.Pipe()
+			defer client.Close()
+			require.NoError(t, client.SetDeadline(time.Now().Add(terminalWait)))
+			go d.ServeTerminalStream(server, otherOwner)
+			sendKey, _, err := deskconn.StreamClientKeyExchange(client)
+			require.NoError(t, err)
+			request, err := common.BuildShellEnvelope(common.ShellMsgControl, common.MustJSON(req), sendKey)
+			require.NoError(t, err)
+			require.NoError(t, common.WriteFrame(client, request))
+			// The machine is replying, and stays at it: the rest is never read.
+			_, err = client.Read(make([]byte, 1))
+			require.NoError(t, err)
+
+			require.NoError(t, access.Revoke(terminalOwner))
+			require.Eventually(t, func() bool { return sessionsOnDisk(t, cfg) == 0 }, terminalWait, 20*time.Millisecond)
+		})
+	}
 }

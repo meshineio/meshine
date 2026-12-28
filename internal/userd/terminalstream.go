@@ -126,7 +126,8 @@ func (d *Deskconn) serveTerminalRequest(ts *terminalStream, req common.TerminalC
 	ctx, cancel := context.WithTimeout(context.Background(), terminalRequestTimeout)
 	defer cancel()
 	owner := d.terminalOwner(caller)
-	// Access revoked meanwhile ends what's made here once this is done (see terminalAccess).
+	// Access revoked meanwhile ends what's made here once this is done (see terminalAccess). It's
+	// released before replying: a client that doesn't read its reply mustn't hold up a revocation.
 	release, allowed := d.terminalAccess.begin(caller)
 	defer release()
 	if !allowed {
@@ -137,6 +138,7 @@ func (d *Deskconn) serveTerminalRequest(ts *terminalStream, req common.TerminalC
 	switch req.Op {
 	case common.TerminalOpList:
 		sessions, err := d.terminals.List(ctx, owner)
+		release()
 		if err != nil {
 			_ = ts.refuseErr(err)
 			return
@@ -148,13 +150,16 @@ func (d *Deskconn) serveTerminalRequest(ts *terminalStream, req common.TerminalC
 		}
 		_ = ts.sendControl(common.TerminalControlMsg{Sessions: list})
 	case common.TerminalOpTerminate:
-		if err := d.terminals.Terminate(ctx, owner, req.Session); err != nil {
+		err := d.terminals.Terminate(ctx, owner, req.Session)
+		release()
+		if err != nil {
 			_ = ts.refuseErr(err)
 			return
 		}
 		_ = ts.sendControl(common.TerminalControlMsg{Session: req.Session})
 	case common.TerminalOpCreate, common.TerminalOpAttach:
 		if err := d.capabilities.check(terminalAppID); err != nil {
+			release()
 			_ = ts.refuse(common.TerminalErrDisabled, err.Error())
 			return
 		}
@@ -167,6 +172,7 @@ func (d *Deskconn) serveTerminalRequest(ts *terminalStream, req common.TerminalC
 		}
 		ts.relay(id, attachment, func() bool { return stillAllowed != nil && !stillAllowed(caller) })
 	default:
+		release()
 		_ = ts.refuse(common.TerminalErrInvalid, "unknown terminal request "+string(req.Op))
 	}
 }
