@@ -22,11 +22,19 @@ import (
 	"time"
 
 	"github.com/xconnio/deskconn/internal/connectivity"
+	"github.com/xconnio/deskconn/internal/terminal"
 	"github.com/xconnio/deskconn/internal/userd"
 	api "github.com/xconnio/xconn/bindings/go"
 )
 
 func main() {
+	// The daemon runs its terminals as this executable.
+	if len(os.Args) > 1 && os.Args[1] == userd.TerminalWorkerCommand {
+		if err := terminal.RunWorker(os.Stdin, os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
