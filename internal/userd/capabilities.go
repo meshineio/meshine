@@ -82,7 +82,7 @@ func (d *Deskconn) apps() []*app {
 		}, Description: "Browse, copy, edit and mount files (desk file)"},
 		{ID: terminalAppID, Name: "Terminal", Procedures: map[string]xconn.InvocationHandler{
 			common.ProcedureShellStream:    d.streamHandler(common.FSOpShell, false),
-			common.ProcedureTerminalStream: d.streamHandler(common.FSOpTerminal, false),
+			common.ProcedureTerminalStream: d.handleTerminalCall,
 		}, Description: "Open shells and terminals that outlive their connection (desk shell)"},
 		{ID: "resource-monitor", Name: "Resource Monitor", Procedures: map[string]xconn.InvocationHandler{
 			common.ProcedureProcessList:   d.handleProcessList,

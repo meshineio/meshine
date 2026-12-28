@@ -4,6 +4,7 @@ package userd_test
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"github.com/xconnio/deskconn/internal/deskconn"
 	"github.com/xconnio/deskconn/internal/terminal"
 	"github.com/xconnio/deskconn/internal/userd"
+	"github.com/xconnio/xconn/bindings/go"
 )
 
 // TestMain runs the test binary as a terminal worker when a daemon under test starts one.
@@ -317,4 +319,127 @@ func TestTerminalStartsInPrevSessionDir(t *testing.T) {
 	otherScreen := watchTerminal(other)
 	require.NoError(t, other.SendInput([]byte("echo di\"\"r=$PWD\n")))
 	require.Equal(t, os.Getenv("HOME"), otherScreen.waitFor(t, `dir=(\S+)\r?\n`))
+}
+
+// terminalCaller is a session calling a daemon under test.
+func terminalCaller(t *testing.T) *xconn.Session {
+	t.Helper()
+	d, _ := terminalDaemon(t)
+	router, err := xconn.NewRouter(nil)
+	require.NoError(t, err)
+	t.Cleanup(router.Close)
+	require.NoError(t, router.AddRealm("terminals", &xconn.RealmConfig{AutoDiscloseCaller: true, Meta: true}))
+	host, err := xconn.ConnectInMemory(router, "terminals")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = host.Close() })
+	require.NoError(t, d.Register(host))
+	t.Cleanup(func() { d.CloseStreams() })
+	caller, err := xconn.ConnectInMemory(router, "terminals")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = caller.Close() })
+	return caller
+}
+
+// callTerminal sends req, encrypted with keys, with the call, and returns what the machine
+// returned before the stream, the stream, and its keys.
+func callTerminal(t *testing.T, caller *xconn.Session, keys *common.SessionKeys, req common.TerminalControlMsg) (
+	salt []byte, stream net.Conn, streamKeys common.SessionKeys) {
+	t.Helper()
+	encrypted, err := common.EncryptPayload(common.MustJSON(req), keys.SendKey)
+	require.NoError(t, err)
+	result := caller.Call(common.ProcedureTerminalStream).Arg(encrypted).SendContext(t.Context())
+	require.NoError(t, result.Err)
+	opened, err := result.ArgStream(1)
+	require.NoError(t, err)
+	stream = opened.(net.Conn)
+	t.Cleanup(func() { _ = stream.Close() })
+	require.NoError(t, stream.SetDeadline(time.Now().Add(terminalWait)))
+	if salt, err = result.ArgBytes(0); err != nil {
+		return nil, stream, streamKeys
+	}
+	streamKeys.SendKey, err = common.TerminalStreamKey(keys.SendKey, salt, encrypted)
+	require.NoError(t, err)
+	streamKeys.ReceiveKey, err = common.TerminalStreamKey(keys.ReceiveKey, salt, encrypted)
+	require.NoError(t, err)
+	return salt, stream, streamKeys
+}
+
+func readTerminal(t *testing.T, stream net.Conn, key []byte) (byte, []byte) {
+	t.Helper()
+	frame, err := common.ReadFrame(stream)
+	require.NoError(t, err)
+	kind, plaintext, err := common.DecryptEnvelope(frame, key)
+	require.NoError(t, err)
+	return kind, plaintext
+}
+
+func readTerminalReply(t *testing.T, stream net.Conn, key []byte) common.TerminalControlMsg {
+	t.Helper()
+	kind, plaintext := readTerminal(t, stream, key)
+	require.Equal(t, common.ShellMsgControl, kind)
+	var reply common.TerminalControlMsg
+	require.NoError(t, json.Unmarshal(plaintext, &reply))
+	return reply
+}
+
+func TestTerminalRequestSentWithTheCall(t *testing.T) {
+	caller := terminalCaller(t)
+	keys, err := common.ClientKeyExchange(caller)
+	require.NoError(t, err)
+
+	salt, stream, streamKeys := callTerminal(t, caller, keys,
+		common.TerminalControlMsg{Op: common.TerminalOpCreate, Cols: 80, Rows: 24})
+	require.Len(t, salt, 32)
+	created := readTerminalReply(t, stream, streamKeys.ReceiveKey)
+	require.Empty(t, created.Error)
+	require.NotEmpty(t, created.Session)
+
+	input, err := common.BuildShellEnvelope(common.ShellMsgData, []byte("echo sum-$((40+2))\n"), streamKeys.SendKey)
+	require.NoError(t, err)
+	require.NoError(t, common.WriteFrame(stream, input))
+	for output := ""; !strings.Contains(output, "sum-42"); {
+		kind, plaintext := readTerminal(t, stream, streamKeys.ReceiveKey)
+		require.Equal(t, common.ShellMsgData, kind)
+		output += string(plaintext)
+	}
+
+	otherSalt, list, listKeys := callTerminal(t, caller, keys, common.TerminalControlMsg{Op: common.TerminalOpList})
+	require.NotEqual(t, salt, otherSalt)
+	require.NotEqual(t, streamKeys, listKeys, "each stream has keys of its own")
+	sessions := readTerminalReply(t, list, listKeys.ReceiveKey).Sessions
+	require.Len(t, sessions, 1)
+	require.Equal(t, created.Session, sessions[0].ID)
+
+	_, end, endKeys := callTerminal(t, caller, keys,
+		common.TerminalControlMsg{Op: common.TerminalOpTerminate, Session: created.Session})
+	require.Equal(t, created.Session, readTerminalReply(t, end, endKeys.ReceiveKey).Session)
+}
+
+func TestTerminalRequestRefusedWithTheCall(t *testing.T) {
+	caller := terminalCaller(t)
+	keys, err := common.ClientKeyExchange(caller)
+	require.NoError(t, err)
+	_, stream, streamKeys := callTerminal(t, caller, keys,
+		common.TerminalControlMsg{Op: common.TerminalOpAttach, Session: strings.Repeat("0", 32)})
+	require.Equal(t, common.TerminalErrNotFound, readTerminalReply(t, stream, streamKeys.ReceiveKey).Code)
+}
+
+// A request the machine can't read, such as for a session whose keys it doesn't have, is made on
+// the stream returned instead.
+func TestUnreadableTerminalRequestIsMadeOnTheStream(t *testing.T) {
+	caller := terminalCaller(t)
+	list := common.TerminalControlMsg{Op: common.TerminalOpList}
+	unknown := &common.SessionKeys{SendKey: make([]byte, 32), ReceiveKey: make([]byte, 32)}
+	for _, exchanged := range []bool{false, true} {
+		if exchanged {
+			_, err := common.ClientKeyExchange(caller)
+			require.NoError(t, err)
+		}
+		salt, stream, _ := callTerminal(t, caller, unknown, list)
+		require.Nil(t, salt)
+		ts, reply, err := deskconn.StartTerminal(t.Context(), stream, func() { _ = stream.Close() }, list)
+		require.NoError(t, err)
+		require.Empty(t, reply.Sessions)
+		ts.Close()
+	}
 }

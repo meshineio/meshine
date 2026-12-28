@@ -2,6 +2,7 @@ package userd
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"net"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/xconnio/deskconn/internal/common"
 	"github.com/xconnio/deskconn/internal/terminal"
+	"github.com/xconnio/xconn/bindings/go"
 )
 
 // TerminalWorkerCommand is the hidden command a daemon's executable runs a terminal worker
@@ -46,6 +48,57 @@ func (d *Deskconn) terminalOwner(caller string) string {
 	return "account:" + caller
 }
 
+// handleTerminalCall serves ProcedureTerminalStream. A caller with session keys (see
+// ProcedureKeyExchange) can send its request with the call, which saves it the round trips of a
+// key exchange and a request on the stream. Without one that can be read, the request is
+// expected on the stream.
+func (d *Deskconn) handleTerminalCall(ctx context.Context, inv *xconn.Invocation) *xconn.Result {
+	caller := inv.CallerAuthID()
+	req, ts, salt, err := d.terminalCallRequest(inv)
+	if err != nil {
+		//nolint:contextcheck // Stream closure owns the feature lifetime.
+		return d.returnStream(ctx, nil, func(stream net.Conn) { d.handleTerminalStream(stream, caller) })
+	}
+	//nolint:contextcheck // Stream closure owns the feature lifetime.
+	return d.returnStream(ctx, salt, func(stream net.Conn) {
+		ts.stream = stream
+		d.serveTerminalRequest(ts, req, caller)
+	})
+}
+
+// terminalCallRequest is the request sent with a terminal call, and its stream, yet to be
+// opened, with keys derived with the salt returned.
+func (d *Deskconn) terminalCallRequest(inv *xconn.Invocation) (
+	req common.TerminalControlMsg, ts *terminalStream, salt []byte, err error) {
+	encrypted, err := inv.ArgBytes(0)
+	if err != nil {
+		return req, nil, nil, err
+	}
+	keys, ok := d.keys.fetch(inv.Caller())
+	if !ok {
+		return req, nil, nil, errors.New("no session keys")
+	}
+	plaintext, err := common.DecryptPayload(encrypted, keys.receiveKey)
+	if err != nil {
+		return req, nil, nil, err
+	}
+	if err := json.Unmarshal(plaintext, &req); err != nil {
+		return req, nil, nil, err
+	}
+	salt = make([]byte, 32)
+	if _, err := rand.Read(salt); err != nil {
+		return req, nil, nil, err
+	}
+	ts = &terminalStream{}
+	if ts.sendKey, err = common.TerminalStreamKey(keys.sendKey, salt, encrypted); err != nil {
+		return req, nil, nil, err
+	}
+	if ts.receiveKey, err = common.TerminalStreamKey(keys.receiveKey, salt, encrypted); err != nil {
+		return req, nil, nil, err
+	}
+	return req, ts, salt, nil
+}
+
 // handleTerminalStream serves one persistent terminal request (see TerminalControlMsg)
 // made by caller, the authenticated identity of its session.
 func (d *Deskconn) handleTerminalStream(stream net.Conn, caller string) {
@@ -65,7 +118,11 @@ func (d *Deskconn) handleTerminalStream(stream net.Conn, caller string) {
 		_ = ts.refuse(common.TerminalErrInvalid, "expected a terminal request")
 		return
 	}
+	d.serveTerminalRequest(ts, req, caller)
+}
 
+// serveTerminalRequest answers req on ts, and serves the attachment it asks for, if any.
+func (d *Deskconn) serveTerminalRequest(ts *terminalStream, req common.TerminalControlMsg, caller string) {
 	ctx, cancel := context.WithTimeout(context.Background(), terminalRequestTimeout)
 	defer cancel()
 	owner := d.terminalOwner(caller)
