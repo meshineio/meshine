@@ -120,6 +120,8 @@ func streamServeSession(stream net.Conn, req common.FSRequest, sendKey, receiveK
 		if err := common.ReadEncryptedMsg(stream, &req, receiveKey); err != nil {
 			return
 		}
+		// Only for the wait: a write's data may take longer to arrive over a slow connection.
+		_ = stream.SetReadDeadline(time.Time{})
 	}
 }
 
