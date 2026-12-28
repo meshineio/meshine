@@ -162,8 +162,19 @@ still serves today's shells and `desk shell MACHINE COMMAND`, which end with the
 
 The stream carries the same end-to-end encrypted envelopes as the shell protocol: control messages are
 JSON `TerminalControlMsg` (`internal/common/terminal.go`), data frames are terminal input and output.
-The first message is the request; the machine replies with one control message, with `code` and
-`error` set if it refused.
+The stream starts with a key exchange, then the request; the machine replies with one control message,
+with `code` and `error` set if it refused.
+
+To save the round trips of the key exchange and the request, a client that has session keys, from
+`com.deskconn.key.exchange` on the same WAMP session, can send the request as the call's
+argument, encrypted with them. A machine that accepts it returns a 32-byte salt as the first result, and
+the stream starts with the reply. Each direction's key is HKDF-SHA256 of that direction's session key,
+with the info `deskconn-terminal-stream` followed by the SHA-256 of the salt and the encrypted request.
+When the first result is null, as from older machines or when the machine doesn't have the session's
+keys, the request wasn't read: the client sends it on the stream returned, after the key exchange.
+
+A machine doesn't tell a request sent with the call from a repeat of it. The Hub, which tells the machine
+who is calling, could repeat one while the session lasts, but couldn't read the reply or the output.
 
 | Request | Fields | Reply |
 | --- | --- | --- |

@@ -1,6 +1,9 @@
 package common
 
-import "time"
+import (
+	"crypto/sha256"
+	"time"
+)
 
 // terminalOp is TerminalControlMsg's discriminator.
 type terminalOp string
@@ -15,6 +18,11 @@ type terminalOp string
 // as an attachment: output, then TerminalOpExit or TerminalOpDisplaced, from the machine;
 // input, TerminalOpSize, TerminalOpPing and TerminalOpDetach from the client. The stream
 // closing without either leaves the session running, detached, like TerminalOpDetach.
+//
+// A caller with session keys (see ProcedureKeyExchange) can send the request with the call
+// instead: as its argument, encrypted with them. A machine that takes it returns a salt before
+// the stream, which then starts with the answer, under the keys of TerminalStreamKey. Otherwise
+// it returns nil there, and the stream starts with a key exchange and the request.
 //
 // An attachment's output starts with Snapshot bytes that bring a terminal to the session's
 // screen, with its history, as it was at output offset Offset; the session's output from
@@ -96,6 +104,16 @@ type TerminalControlMsg struct {
 	// PrevSession, in a create with no Dir, is a session of the caller's whose shell's
 	// directory the new one starts in, if it can be found.
 	PrevSession string `json:"prev_session,omitempty"`
+}
+
+// TerminalStreamKey derives, from a session key, the key for its direction of a stream whose
+// request, as encrypted, was sent with the call. The salt is the machine's and the request the
+// caller's, so neither end takes messages of another stream for this one's.
+func TerminalStreamKey(sessionKey, salt, request []byte) ([]byte, error) {
+	hash := sha256.New()
+	hash.Write(salt)
+	hash.Write(request)
+	return DeriveKeyHKDF(sessionKey, hash.Sum([]byte("deskconn-terminal-stream")))
 }
 
 // TerminalSession describes a running session.

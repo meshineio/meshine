@@ -39,21 +39,27 @@ func (d *Deskconn) streamHandler(op common.FSOp, input bool) xconn.InvocationHan
 			_, _ = io.Copy(io.Discard, tracked)
 			return xconn.NewResult()
 		}
-		endpoint, worker := net.Pipe()
-		tracked, ok := d.streamConns.add(worker)
-		if !ok {
-			_ = endpoint.Close()
-			_ = worker.Close()
-			return xconn.NewResultError(common.ErrOperationFailed, "service stopping")
-		}
-		stop := context.AfterFunc(ctx, func() { _ = tracked.Close() })
-		go func() { //nolint:contextcheck // The stream owns this worker after the RPC reply.
-			defer stop()
-			defer tracked.Close()
-			d.serveStreamOperation(op, tracked, caller) //nolint:contextcheck // Stream closure owns the feature lifetime.
-		}()
-		return xconn.NewResult(nil, xconn.DuplexStream(endpoint))
+		//nolint:contextcheck // Stream closure owns the feature lifetime.
+		return d.returnStream(ctx, nil, func(stream net.Conn) { d.serveStreamOperation(op, stream, caller) })
 	}
+}
+
+// returnStream returns first and a stream that serve handles, until serve is done with it.
+func (d *Deskconn) returnStream(ctx context.Context, first any, serve func(net.Conn)) *xconn.Result {
+	endpoint, worker := net.Pipe()
+	tracked, ok := d.streamConns.add(worker)
+	if !ok {
+		_ = endpoint.Close()
+		_ = worker.Close()
+		return xconn.NewResultError(common.ErrOperationFailed, "service stopping")
+	}
+	stop := context.AfterFunc(ctx, func() { _ = tracked.Close() })
+	go func() { // The stream owns this worker after the RPC reply.
+		defer stop()
+		defer tracked.Close()
+		serve(tracked)
+	}()
+	return xconn.NewResult(first, xconn.DuplexStream(endpoint))
 }
 
 // The invocation owns closure; a one-shot feature must not reset a stream
