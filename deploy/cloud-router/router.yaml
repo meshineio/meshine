@@ -129,10 +129,15 @@ iam:
         - &offerer_candidates {uri: com.deskconn.webrtc.offerer.on_candidate, match: exact, allow: [subscribe]}
         - &answerer_candidates {uri: com.deskconn.webrtc.answerer.on_candidate, match: exact, allow: [publish]}
         - {uri: io.xconn.peer.resolve, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.edge.resolve, match: exact, allow: [call]}
         - {uri: io.xconn.peer.offer, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.edge.offer, match: exact, allow: [call]}
         - {uri: io.xconn.peer.offer.restart, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.edge.offer.restart, match: exact, allow: [call]}
         - {uri: io.xconn.peer.offerer_candidates, match: exact, allow: [publish]}
+        - {uri: io.xconn.peer.edge.offerer_candidates, match: exact, allow: [publish]}
         - {uri: io.xconn.peer.answerer_candidates, match: exact, allow: [subscribe]}
+        - {uri: io.xconn.peer.edge.answerer_candidates, match: exact, allow: [subscribe]}
       # com.deskconn.admin. is under com.deskconn. too: the machine tells the roles apart.
       admin: *member
       owner: *member
@@ -150,10 +155,15 @@ iam:
         - *offerer_candidates
         - *answerer_candidates
         - {uri: io.xconn.peer.resolve, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.edge.resolve, match: exact, allow: [call]}
         - {uri: io.xconn.peer.offer, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.edge.offer, match: exact, allow: [call]}
         - {uri: io.xconn.peer.offer.restart, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.edge.offer.restart, match: exact, allow: [call]}
         - {uri: io.xconn.peer.offerer_candidates, match: exact, allow: [publish]}
+        - {uri: io.xconn.peer.edge.offerer_candidates, match: exact, allow: [publish]}
         - {uri: io.xconn.peer.answerer_candidates, match: exact, allow: [subscribe]}
+        - {uri: io.xconn.peer.edge.answerer_candidates, match: exact, allow: [subscribe]}
       # The shell site's key: shells on the machine, and a direct connection to it, only, as the
       # machine allows too.
       'user:shell':
@@ -165,10 +175,15 @@ iam:
         - *offerer_candidates
         - *answerer_candidates
         - {uri: io.xconn.peer.resolve, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.edge.resolve, match: exact, allow: [call]}
         - {uri: io.xconn.peer.offer, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.edge.offer, match: exact, allow: [call]}
         - {uri: io.xconn.peer.offer.restart, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.edge.offer.restart, match: exact, allow: [call]}
         - {uri: io.xconn.peer.offerer_candidates, match: exact, allow: [publish]}
+        - {uri: io.xconn.peer.edge.offerer_candidates, match: exact, allow: [publish]}
         - {uri: io.xconn.peer.answerer_candidates, match: exact, allow: [subscribe]}
+        - {uri: io.xconn.peer.edge.answerer_candidates, match: exact, allow: [subscribe]}
       # The review site's key: opening and saving files, their git changes, and a direct connection
       # to the machine, only, as the machine allows too. Not deleting or moving files.
       'user:review':
@@ -185,10 +200,15 @@ iam:
         - *offerer_candidates
         - *answerer_candidates
         - {uri: io.xconn.peer.resolve, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.edge.resolve, match: exact, allow: [call]}
         - {uri: io.xconn.peer.offer, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.edge.offer, match: exact, allow: [call]}
         - {uri: io.xconn.peer.offer.restart, match: exact, allow: [call]}
+        - {uri: io.xconn.peer.edge.offer.restart, match: exact, allow: [call]}
         - {uri: io.xconn.peer.offerer_candidates, match: exact, allow: [publish]}
+        - {uri: io.xconn.peer.edge.offerer_candidates, match: exact, allow: [publish]}
         - {uri: io.xconn.peer.answerer_candidates, match: exact, allow: [subscribe]}
+        - {uri: io.xconn.peer.edge.answerer_candidates, match: exact, allow: [subscribe]}
       # A share's recipient: may only connect to the machine directly (WebRTC) and open the
       # share over that, so the download's bytes never go through the router.
       'share:guest':
@@ -201,10 +221,15 @@ iam:
         - {uri: com.deskconn.webrtc.answerer.on_candidate, match: exact, allow: [subscribe]}
         - {uri: com.deskconn.webrtc.offerer.on_candidate, match: exact, allow: [publish]}
         - {uri: io.xconn.peer.resolve, match: exact, allow: [register]}
+        - {uri: io.xconn.peer.edge.resolve, match: exact, allow: [register]}
         - {uri: io.xconn.peer.offer, match: exact, allow: [register]}
+        - {uri: io.xconn.peer.edge.offer, match: exact, allow: [register]}
         - {uri: io.xconn.peer.offer.restart, match: exact, allow: [register]}
+        - {uri: io.xconn.peer.edge.offer.restart, match: exact, allow: [register]}
         - {uri: io.xconn.peer.offerer_candidates, match: exact, allow: [subscribe]}
+        - {uri: io.xconn.peer.edge.offerer_candidates, match: exact, allow: [subscribe]}
         - {uri: io.xconn.peer.answerer_candidates, match: exact, allow: [publish]}
+        - {uri: io.xconn.peer.edge.answerer_candidates, match: exact, allow: [publish]}
         - {uri: wamp.session.on_leave, match: exact, allow: [subscribe]}
         - {uri: io.xconn.iam.resource.access., allow: [call, subscribe]}
         - {uri: com.deskconn.share., allow: [call]}
