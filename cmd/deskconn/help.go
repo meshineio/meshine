@@ -67,7 +67,7 @@ Usage: {{.App.Name}} [flags] <command>
 {{.App.Help}}
 
 Commands:
-{{CommandRows .App.Commands "top" "ls" "shell" "file" "port" "vpn" "share" "agent" "notify" | FormatTwoColumns}}
+{{CommandRows .App.Commands "top" "ls" "shell" "file" "port" "vpn" "share" "open" "agent" "notify" | FormatTwoColumns}}
 Management:
 {{CommandRows .App.Commands "machine" "app" "auth" "keygen" "self" "serve" | FormatTwoColumns}}
 Flags:
@@ -107,6 +107,11 @@ func commandHelpExamples(command string) []string {
 			"desk share --list",
 			"desk share --list --all",
 			"desk share --revoke <id>",
+		}
+	case "open":
+		return []string{
+			"desk open foo.png                  # in a DeskConn terminal, on the device showing it",
+			"desk open .",
 		}
 	case "notify":
 		return []string{

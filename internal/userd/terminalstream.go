@@ -170,7 +170,9 @@ func (d *Deskconn) serveTerminalRequest(ts *terminalStream, req common.TerminalC
 			_ = ts.refuseErr(err)
 			return
 		}
-		ts.relay(id, attachment, func() bool { return stillAllowed != nil && !stillAllowed(caller) })
+		defer d.terminalDevices.remove(id, ts)
+		ts.relay(id, attachment, func() { d.terminalDevices.add(id, ts) },
+			func() bool { return stillAllowed != nil && !stillAllowed(caller) })
 	default:
 		release()
 		_ = ts.refuse(common.TerminalErrInvalid, "unknown terminal request "+string(req.Op))
@@ -288,13 +290,15 @@ func (ts *terminalStream) refuseErr(err error) error {
 
 // relay connects the client's stream to the session's attachment until either ends. The
 // client's stream ending, however, only detaches: the session runs on. A session that ends
-// once revoked reports is reported as ended for the client's access being revoked.
-func (ts *terminalStream) relay(id string, attachment *terminal.Attachment, revoked func() bool) {
+// once revoked reports is reported as ended for the client's access being revoked. attached is
+// called once the client has its reply, and may be sent other messages.
+func (ts *terminalStream) relay(id string, attachment *terminal.Attachment, attached func(), revoked func() bool) {
 	defer attachment.Close()
 	if err := ts.sendControl(common.TerminalControlMsg{Session: id, Token: attachment.Token(),
 		Offset: attachment.Offset, Snapshot: attachment.Snapshot, HistoryGap: attachment.HistoryGap}); err != nil {
 		return
 	}
+	attached()
 
 	outputDone := make(chan struct{})
 	go func() {

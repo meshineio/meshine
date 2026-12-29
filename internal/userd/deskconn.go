@@ -38,6 +38,8 @@ type Deskconn struct {
 	standaloneUsers *StandaloneUsers
 	// terminalAccess is who may use persistent terminals (see terminalaccess.go).
 	terminalAccess terminalAccess
+	// terminalDevices are the devices attached to persistent terminals (see terminalopen.go).
+	terminalDevices terminalDevices
 	// updater updates this machine, or nil where nothing does (see ServeUpdates).
 	updater Updater
 	// shares are the files, folders and secrets this machine shares (see internal/share).

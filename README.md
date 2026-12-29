@@ -12,7 +12,8 @@ account.
 
 ## Capabilities
 
-- **Shells and commands:** open interactive terminals and run remote commands.
+- **Shells and commands:** open interactive terminals and run remote commands. `desk open plot.png`
+  in a terminal opens the file on the device showing it.
 - **Files:** browse, upload, download, and edit files on your machines.
 - **Sharing:** share a file, folder or secret as a link to share.deskconn.com, for anyone with
   the link or only for named users; it downloads straight from your machine while it's online.

@@ -41,6 +41,30 @@ desk shell office --terminate ID               # end one and its processes
   the user signed in here, not over a connection out to the cloud and back. Its sessions don't depend on
   the internet; only the daemon restarting interrupts the attachment, which then reconnects.
 
+### Opening files on the device
+
+`desk open PATH`, run in a persistent session, opens a file or folder of the machine on the device
+showing the terminal, such as a phone:
+
+```
+desk open plot.png
+desk open .
+```
+
+- A session's shell has its ID in `DESKCONN_SESSION_ID`, so programs it runs, such as Claude Code, can run
+  `desk open` too, with or without a terminal of their own. It names the session, not the device: once
+  the session moves to another device, files open there. It isn't a secret: attaching still checks the
+  session's owner.
+- The CLI hands the session and the absolute path to the local daemon, which sends the path to the attached
+  device (`open`, see [Protocol](#protocol)). The device reads the file as its file browser does.
+- The command succeeds once the path is sent. It doesn't wait for the device, which shows its own errors;
+  a client that doesn't support `open`, such as `desk shell`, ignores it.
+- It fails, with a non-zero status, outside a session (or in one started before this was added), for a path
+  that doesn't exist, and if the session has ended or no device is attached to it.
+- `tmux` keeps the environment its server was started with, so in a `tmux` started in an earlier session,
+  `desk open` goes to that session. Run `export DESKCONN_SESSION_ID=ID` there, with the ID `desk shell
+  MACHINE --list` shows, to use the current one.
+
 ## How it works
 
 Each session runs in a **terminal worker**, a process of its own: the daemon's executable, run as the
@@ -197,10 +221,11 @@ While attached:
 
 - client → machine: input data, `size` (`cols`, `rows`), `ping` (keeps an idle stream alive), `detach`.
 - machine → client: output data, then `exit` (`exit_code`; the session is gone) or `displaced` (another
-  attachment took over; the session runs on). The output starts with the `snapshot` bytes restoring the
-  screen as it was at output offset `offset`; the session's output from there follows. A client adds the
-  length of the output after the snapshot to `offset` for the offset it has seen, to attach again with
-  as `since`.
+  attachment took over; the session runs on), and at any time `open` (`path`, absolute: a file or folder on
+  the machine for the client to open; not answered). Clients ignore an `op` they don't know. The output
+  starts with the `snapshot` bytes restoring the screen as it was at output offset `offset`; the session's
+  output from there follows. A client adds the length of the output after the snapshot to `offset` for the
+  offset it has seen, to attach again with as `since`.
 - The stream closing for any other reason, on either side, only detaches.
 
 Refusal codes: `not_found` (no such session, ended, or not the caller's), `attached` (attached
@@ -229,6 +254,7 @@ end-to-end scenarios are `internal/userd/terminalscenarios_unix_test.go`; the re
 | Resources reclaimed when sessions end | `TestScenarioEndedSessionsFreeTheirHistory`, `TestShellExitEndsSession` | |
 | Vim, htop on the alternate screen | `TestVimRestoresAlternateScreen`, `TestCLICreateDetachResume` | htop: real-device checklist |
 | Takeover by the same user | `TestCLITakeover`, `TestTerminalSessionOwnership` | |
+| `desk open`, after a takeover and without a device | `TestTerminalOpen`, `TestTerminalOpenWithoutDevice` | |
 | Another user | `TestTerminalSessionOwnership`, `TestOtherOwnersSessionsAreHidden` | Reported as `not_found` |
 | Worker failure, machine reboot | `TestScenarioWorkerFailureEndsTheSession`, `TestDeadWorkerIsUnavailable` | No replacement shell |
 | Shell exits, session terminated | `TestCLICreateDetachResume`, `TestTerminalSessionExit`, `TestTerminateKillsSessionProcesses` | |
