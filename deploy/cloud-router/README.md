@@ -37,6 +37,29 @@ listen on `127.0.0.1:8443 ssl` before reloading nginx. Keep the API's port
 80 redirect. The API hostname no longer serves an nginx HTTPS index.
 TCP backends see the proxy address. The stream log records the client IP.
 
+## Certificate renewal
+
+XConn loads a renewed certificate only when it restarts. `deploy.sh` installs
+`certbot-deploy-hook.sh` as `/etc/letsencrypt/renewal-hooks/deploy/deskconn-xconn`,
+which restarts the router after Certbot renews `api.deskconn.com`. Clients
+disconnect briefly and reconnect.
+
+A dry run checks the renewal but skips deploy hooks, so test the hook
+separately on the host. The second command restarts the router.
+
+```sh
+certbot renew --dry-run
+RENEWED_LINEAGE=/etc/letsencrypt/live/api.deskconn.com \
+  /etc/letsencrypt/renewal-hooks/deploy/deskconn-xconn
+```
+
+After a renewal, check the dates of the certificate that the router serves.
+
+```sh
+openssl s_client -connect api.deskconn.com:443 -servername api.deskconn.com \
+  </dev/null 2>/dev/null | openssl x509 -noout -dates
+```
+
 ## Verify the deployment
 
 Run `nginx -t` on the host. After any nginx changes, reload with

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Installs the release uploaded next to this script (xconn, router.yaml, compose.yaml) as the
-# Deskconn Cloud Router, which Docker Compose runs from $home, and goes back to the previous
-# release if the new one doesn't get ready.
+# Installs the release uploaded next to this script (xconn, router.yaml, compose.yaml,
+# certbot-deploy-hook.sh) as the Deskconn Cloud Router, which Docker Compose runs from $home, and
+# goes back to the previous release if the new one doesn't get ready.
 set -euo pipefail
 
 cd -- "$(dirname -- "$0")"
@@ -13,10 +13,14 @@ router_name=deskconn-xconn
 legacy_name=deskconn-xconn-previous
 compose=(docker compose --project-directory "$home")
 exec 9>/run/lock/deskconn-xconn-deploy.lock
-flock -n 9
+# Waits for certbot-deploy-hook.sh, which holds this while it restarts the router.
+flock -w 30 9
 
 # The accounts database's directory (router.yaml's iam.store).
 install -d -m 0700 /var/lib/deskconn-router
+
+# Restarts the router after its certificate is renewed.
+install -D -m 0755 certbot-deploy-hook.sh /etc/letsencrypt/renewal-hooks/deploy/deskconn-xconn
 
 container_is_running() {
   test "$(docker inspect --format '{{.State.Running}}' "$1" 2>/dev/null)" = true
