@@ -45,7 +45,9 @@ type app struct {
 	KeyExchange string `json:"key_exchange,omitempty"`
 	// Requires are the apps this one can't work without: disabling one of them disables
 	// this app too, and this app can only be enabled while they all are.
-	Requires   []string                           `json:"requires,omitempty"`
+	Requires []string `json:"requires,omitempty"`
+	// DefaultOff apps stay disabled until someone enables them.
+	DefaultOff bool                               `json:"default_off,omitempty"`
 	Procedures map[string]xconn.InvocationHandler `json:"-"`
 }
 
@@ -161,7 +163,8 @@ type capabilities struct {
 	manifests     map[string]*manifestApp
 	manifestsPath string
 	// states are the apps' enabled states that were set, by id. Apps without one, such as
-	// those that show up after desk setup, are enabled unless othersOff.
+	// those that show up after desk setup, are enabled unless DefaultOff
+	// or othersOff.
 	states  map[string]bool
 	path    string
 	session *xconn.Session
@@ -232,7 +235,10 @@ func (c *capabilities) apps() []*app {
 // isEnabled reports whether app id is enabled. c must be locked.
 func (c *capabilities) isEnabled(id string) bool {
 	enabled, ok := c.states[id]
-	return enabled || !ok && !c.othersOff
+	if ok || c.othersOff {
+		return enabled
+	}
+	return !slices.ContainsFunc(c.apps(), func(a *app) bool { return a.ID == id && a.DefaultOff })
 }
 
 // enabled reports whether app id is enabled. A nil capabilities enables everything.
@@ -503,8 +509,8 @@ func (d *Deskconn) handleCapabilitiesSet(_ context.Context, inv *xconn.Invocatio
 
 // setMany sets the enabled states of the apps states names, all or none of them, and marks
 // the machine configured. Any app it doesn't name keeps its state. If that leaves anything
-// off, apps that show up later start off too: what desk setup didn't enable stays off. c must
-// be locked.
+// but a DefaultOff app off, apps that show up later start off too: what desk setup didn't
+// enable stays off. c must be locked.
 func (c *capabilities) setMany(states map[string]bool) error {
 	apps := c.apps()
 	byID := map[string]*app{}
@@ -530,7 +536,7 @@ func (c *capabilities) setMany(states map[string]bool) error {
 		}
 	}
 	c.states = next
-	c.othersOff = slices.ContainsFunc(apps, func(a *app) bool { return !next[a.ID] })
+	c.othersOff = slices.ContainsFunc(apps, func(a *app) bool { return !next[a.ID] && !a.DefaultOff })
 	return c.apply()
 }
 

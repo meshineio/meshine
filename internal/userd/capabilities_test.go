@@ -151,6 +151,34 @@ func TestLaterAppsFollowSetup(t *testing.T) {
 	require.False(t, restarted.Enabled("third"))
 }
 
+// A DefaultOff app stays off until someone enables it, and being off doesn't turn later apps off.
+func TestDefaultOffApps(t *testing.T) {
+	dir := t.TempDir()
+	appRouter, appListener, appSession, err := xconnd.StartAppLayer(common.LocalRealm, filepath.Join(dir, "app.sock"))
+	require.NoError(t, err)
+	t.Cleanup(appRouter.Close)
+	t.Cleanup(func() { _ = appListener.Close() })
+	own := []*userd.App{{ID: "one", Name: "One"}}
+	caps, err := userd.NewCapabilities(own, dir, appSession)
+	require.NoError(t, err)
+	external := func(id string, defaultOff bool) []*userd.App {
+		return []*userd.App{{ID: id, Name: id, KeyExchange: "com.deskconn." + id + ".key.exchange", DefaultOff: defaultOff}}
+	}
+
+	require.NoError(t, caps.AddExternal(1, external("volume", true)))
+	require.False(t, caps.Enabled("volume"))
+	require.NoError(t, caps.SetMany(map[string]bool{"one": true}))
+	require.False(t, caps.Enabled("volume"))
+	require.NoError(t, caps.AddExternal(2, external("later", false)))
+	require.True(t, caps.Enabled("later"))
+
+	require.NoError(t, caps.SetMany(map[string]bool{"volume": true}))
+	restarted, err := userd.NewCapabilities(own, dir, appSession)
+	require.NoError(t, err)
+	require.NoError(t, restarted.AddExternal(1, external("volume", true)))
+	require.True(t, restarted.Enabled("volume"))
+}
+
 // A new machine serves everything until it's set up otherwise: every app and feature starts
 // enabled, with its procedures registered.
 func TestEverythingStartsEnabled(t *testing.T) {

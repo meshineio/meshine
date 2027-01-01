@@ -20,13 +20,14 @@ their procedures over routed and direct connections.
 
    ```json
    [{"id": "pictures", "name": "Pictures", "key_exchange": "com.deskconn.media.key.exchange",
-     "requires": ["files"]}]
+     "requires": ["files"], "default_off": true}]
    ```
 
    `requires` are apps this one can't work without (it's disabled with them). Like everything the machine serves, an
    app starts enabled unless `desk setup` left something off (see
    [choosing what the machine serves](installation.md#choosing-what-the-machine-serves)); it's disabled with
-   `desk setup` on the machine or by an owner or admin. Ids must be unique on the machine. The apps are listed until
+   `desk setup` on the machine or by an owner or admin. A `default_off` app stays disabled until one of them enables
+   it. Ids must be unique on the machine. The apps are listed until
    the app's session leaves.
 4. **Follow enabled apps.** Call `com.deskconn.capabilities.list` for every app's
    `{"id", "name", "kind", "enabled", "key_exchange", "requires"}`; `kind` is `app` for apps and `feature` for what
