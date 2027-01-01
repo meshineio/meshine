@@ -78,5 +78,17 @@ desk app ls office
 desk app unregister office remote-control
 ```
 
+An app whose `app.yaml` has `uses` is rendered by Meshine's shared runtime. `uses` names the versioned services its
+screens read and change, and `requires` the one app that provides them:
+
+```yaml
+requires: [resource-monitor]
+uses: {system: io.meshine.system/1}
+```
+
+The provider lists its services at `<prefix>.runtime.describe`, beside its `<prefix>.key.exchange`. Clients need no
+code for a new app or provider. `io.meshine.system/1` has the machine's process count and the 20 processes using the
+most memory, without their command lines, paths or owners.
+
 `desk app` goes through the local daemon. The procedures that list, watch, enable, register and unregister apps are all
 end-to-end encrypted, so the router in between can't read them.

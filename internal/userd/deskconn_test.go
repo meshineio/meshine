@@ -100,6 +100,8 @@ func TestEncryptedProceduresRequireKeyExchange(t *testing.T) {
 	for _, procedure := range []string{
 		common.ProcedureMachineInfo,
 		common.ProcedureProcessList,
+		common.ProcedureProcessSnapshot,
+		common.ProcedureRuntimeDescribe,
 		common.ProcedureProcessSignal,
 		common.ProcedureAppList,
 		common.ProcedureAppIcon,

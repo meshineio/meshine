@@ -58,6 +58,9 @@ const appEngineDirectory = "app-engine/"
 // manifestApp is a registered manifest app.
 type manifestApp struct {
 	app *app
+	// uses are the versioned services it needs, by the names its screens give them. Clients
+	// render an app that has any with the shared runtime (see ProcedureRuntimeDescribe).
+	uses map[string]string
 	// files are its YAML files by slash-separated path, app.yaml at the root.
 	files map[string]string
 	// icons are the PNG files its icons name, as images, by the same paths.
@@ -76,9 +79,10 @@ type manifestHeader struct {
 	API struct {
 		KeyExchange string `yaml:"key_exchange"`
 	} `yaml:"api"`
-	Requires    []string `yaml:"requires"`
-	EntryScreen string   `yaml:"entry_screen"`
-	Screens     []string `yaml:"screens"`
+	Requires    []string          `yaml:"requires"`
+	Uses        map[string]string `yaml:"uses"`
+	EntryScreen string            `yaml:"entry_screen"`
+	Screens     []string          `yaml:"screens"`
 }
 
 // resolveManifest validates files and resolves them to a manifestApp.
@@ -124,6 +128,9 @@ func resolveManifest(files map[string]string) (*manifestApp, error) {
 	}
 	if err := checkReachable(header.API.KeyExchange); err != nil {
 		problem("api.key_exchange %w", err)
+	}
+	if len(header.Uses) > 0 && len(header.Requires) != 1 {
+		problem("an app with uses must have exactly one app in requires: the one that provides them")
 	}
 
 	screens := map[string]any{}
@@ -222,6 +229,7 @@ func resolveManifest(files map[string]string) (*manifestApp, error) {
 			KeyExchange: header.API.KeyExchange,
 			Requires:    header.Requires,
 		},
+		uses:     header.Uses,
 		files:    yamlFiles,
 		icons:    icons,
 		resolved: root,

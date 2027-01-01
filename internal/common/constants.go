@@ -118,6 +118,7 @@ const (
 	ProcedureMachineIsDesktop = "com.deskconn.machine.is_desktop"
 	ProcedureNotify           = "com.deskconn.notify"
 	ProcedureProcessList      = "com.deskconn.process.list"
+	ProcedureProcessSnapshot  = "com.deskconn.process.snapshot"
 	ProcedureProcessSignal    = "com.deskconn.process.signal"
 	ProcedureAppList          = "com.deskconn.app.list"
 	ProcedureAppIcon          = "com.deskconn.app.icon"
@@ -217,6 +218,11 @@ const (
 	ProcedureManifestGet        = "com.deskconn.manifest.get"
 	ProcedureManifestFile       = "com.deskconn.manifest.file"
 )
+
+// ProcedureRuntimeDescribe lists the versioned services userd's enabled apps offer manifest
+// apps, and the procedures that serve them. Other processes' apps serve their own beside their
+// key exchange, as <prefix>.runtime.describe. It's end-to-end encrypted.
+const ProcedureRuntimeDescribe = "com.deskconn.runtime.describe"
 
 // ProcedureAppRegister is how a process on userd's local socket registers the apps it
 // serves, with a JSON list of {"id", "name", "key_exchange", "requires", "default_off"}

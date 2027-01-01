@@ -63,6 +63,8 @@ const (
 	vpnFeatureID  = "vpn"
 )
 
+const resourceMonitorAppID = "resource-monitor"
+
 // apps is userd's own apps, in the order the frontend shows them, then its features.
 func (d *Deskconn) apps() []*app {
 	apps := []*app{
@@ -84,11 +86,12 @@ func (d *Deskconn) apps() []*app {
 			common.ProcedureShellStream:    d.streamHandler(common.FSOpShell, false),
 			common.ProcedureTerminalStream: d.handleTerminalCall,
 		}, Description: "Open shells and terminals that outlive their connection (desk shell)"},
-		{ID: "resource-monitor", Name: "Resource Monitor", Procedures: map[string]xconn.InvocationHandler{
-			common.ProcedureProcessList:   d.handleProcessList,
-			common.ProcedureProcessSignal: d.handleProcessSignal,
-			common.ProcedureAppList:       d.handleAppList,
-			common.ProcedureAppIcon:       d.handleAppIcon,
+		{ID: resourceMonitorAppID, Name: "Resource Monitor", Procedures: map[string]xconn.InvocationHandler{
+			common.ProcedureProcessList:     d.handleProcessList,
+			common.ProcedureProcessSnapshot: d.handleProcessSnapshot,
+			common.ProcedureProcessSignal:   d.handleProcessSignal,
+			common.ProcedureAppList:         d.handleAppList,
+			common.ProcedureAppIcon:         d.handleAppIcon,
 		}, Description: "See and signal processes, and list installed apps"},
 		{ID: "text-editor", Name: "Text Editor", Requires: []string{filesAppID},
 			Description: "Edit text files and see their git changes",
@@ -357,8 +360,11 @@ func (c *capabilities) list() []any {
 		if a.Description != "" {
 			entry["description"] = a.Description
 		}
-		if _, ok := c.manifests[a.ID]; ok {
+		if manifest, ok := c.manifests[a.ID]; ok {
 			entry["manifest"] = true
+			if len(manifest.uses) > 0 {
+				entry["uses"] = manifest.uses
+			}
 		}
 		if a.Icon != "" {
 			entry["icon"] = a.Icon

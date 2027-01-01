@@ -109,6 +109,8 @@ type listedApp struct {
 	Enabled     bool   `json:"enabled"`
 	KeyExchange string `json:"key_exchange"`
 	Manifest    bool   `json:"manifest"`
+
+	Uses map[string]string `json:"uses"`
 }
 
 func findApp(t *testing.T, caller *xconn.Session, id string) *listedApp {

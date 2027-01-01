@@ -93,6 +93,7 @@ func (d *Deskconn) Register(session *xconn.Session) error {
 		common.ProcedureManifestGet:        d.capabilities.handleManifestGet,
 		common.ProcedureManifestFile:       d.capabilities.handleManifestFile,
 		common.ProcedureAppRegister:        d.handleAppRegister,
+		common.ProcedureRuntimeDescribe:    d.handleRuntimeDescribe,
 		common.ProcedureSettingsList:       d.settings.handleList,
 		common.ProcedureSettingsSave:       d.settings.handleSave,
 		common.ProcedurePing: func(_ context.Context, _ *xconn.Invocation) *xconn.Result {
