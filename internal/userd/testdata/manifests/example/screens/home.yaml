@@ -6,7 +6,6 @@ layout:
   columns: 2
   children:
     - id: ping
-      include: app-engine/blocks/button.yaml
       visible:
         bind: context.capabilities.ping
       label: Ping
@@ -14,7 +13,6 @@ layout:
       call: com.deskconn.example.ping
 
     - id: light
-      include: app-engine/blocks/toggle.yaml
       visible:
         bind: context.capabilities.light
       label:

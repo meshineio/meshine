@@ -151,11 +151,8 @@ func TestManifestApp(t *testing.T) {
 	children := resolved.Screens["home"].Layout.Children
 	require.Len(t, children, 2)
 
-	// app-engine's blocks are left for clients to expand, with their fields.
 	light := children[1]
-	require.Equal(t, "app-engine/blocks/toggle.yaml", light["include"])
 	require.Equal(t, "com.deskconn.example.light.ison", light["read"])
-	require.NotContains(t, light, "block")
 
 	// Icons stay as the app names them; clients fetch its own PNG files one at a time.
 	require.Equal(t, map[string]any{"on": "icons/light-on.png", "off": "icons/light-off.png"}, light["icon"])
@@ -200,6 +197,25 @@ func TestManifestApp(t *testing.T) {
 	require.Nil(t, findApp(t, caller, id))
 	require.ErrorContains(t, caller.Call(common.ProcedureManifestGet).Args(id).Send().Err, "not found")
 	require.NoDirExists(t, filepath.Join(cfgDirectory, "manifests", id))
+}
+
+// An include is replaced with its file's fields. Those beside the include win.
+func TestManifestAppInclude(t *testing.T) {
+	callee, caller := setupManager(t)
+	require.NoError(t, userd.NewDeskconn(false, t.TempDir()).Register(callee))
+	files := readManifest(t)
+	files["screens/home.yaml"] = "id: home\nbody:\n  include: ../parts/hello.yaml\n  text: Hi\n"
+	files["parts/hello.yaml"] = "type: text\nif: shown\ntext: Hello\n"
+	// What the daemon itself reads from app.yaml can come from an include too.
+	files["app.yaml"] = "include: common.yaml\nentry_screen: home\nscreens: [screens/home.yaml]\n"
+	files["common.yaml"] = "app: {id: example, name: Example}\napi: {key_exchange: com.deskconn.example.key.exchange}\n"
+	require.NoError(t, registerManifest(caller, files))
+
+	var resolved struct {
+		Screens map[string]map[string]any `json:"screens"`
+	}
+	decode(t, caller.Call(common.ProcedureManifestGet).Args("example").Send(), &resolved)
+	require.Equal(t, map[string]any{"type": "text", "if": "shown", "text": "Hi"}, resolved.Screens["home"]["body"])
 }
 
 func TestManifestAppRejected(t *testing.T) {
