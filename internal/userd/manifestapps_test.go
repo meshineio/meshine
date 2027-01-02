@@ -247,6 +247,12 @@ func TestManifestAppRejected(t *testing.T) {
 			},
 			err: "toggle com.deskconn.admin.capabilities.set is only for the machine's owner and admins",
 		},
+		"admin call beside a key that isn't text": {
+			change: func(files map[string]string) {
+				files["screens/home.yaml"] = "id: home\nbody: [{1: a, call: com.deskconn.admin.capabilities.set}]\n"
+			},
+			err: "screens/home.yaml: every key must be text",
+		},
 		"unreachable toggle": {
 			change: func(files map[string]string) {
 				files["screens/home.yaml"] = strings.Replace(files["screens/home.yaml"],

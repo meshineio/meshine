@@ -303,6 +303,10 @@ func (r *manifestResolver) load(name string) (map[string]any, error) {
 	if node == nil {
 		return nil, fmt.Errorf("%s is empty", name)
 	}
+	// The checks only see mappings whose keys are all text.
+	if !hasTextKeys(node) {
+		return nil, fmt.Errorf("%s: every key must be text", name)
+	}
 	walkManifest(node, func(map[string]any) { r.nodes++ })
 	if r.nodes > manifestMaxNodes {
 		return nil, errManifestTooLarge
@@ -337,6 +341,28 @@ func (r *manifestResolver) load(name string) (map[string]any, error) {
 		}
 	})
 	return node, nil
+}
+
+// hasTextKeys reports whether every key in node is text. YAML mappings with any other key
+// are decoded as map[any]any.
+func hasTextKeys(node any) bool {
+	switch n := node.(type) {
+	case map[any]any:
+		return false
+	case map[string]any:
+		for _, child := range n {
+			if !hasTextKeys(child) {
+				return false
+			}
+		}
+	case []any:
+		for _, child := range n {
+			if !hasTextKeys(child) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // walkManifest calls visit on every mapping in node, parents before their children.
