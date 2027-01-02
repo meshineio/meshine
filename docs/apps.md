@@ -68,7 +68,7 @@ result, err := appkit.EncryptedCall(session, "com.deskconn.media.hello", nil, ke
 
 An app that only needs a UI over procedures other apps already serve can be a manifest app instead: a directory of
 YAML with an `app.yaml` at its root, which clients render with
-[deskconn-app-engine](https://github.com/xconnio/deskconn-app-engine). It runs no process of its own. Owners and admins
+[meshine-app-runtime](https://github.com/meshineio/meshine-app-runtime). It runs no process of its own. Owners and admins
 register it on a machine, where it's stored in `~/.deskconn/manifests` and listed, enabled and disabled like any
 other app:
 

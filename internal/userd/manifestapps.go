@@ -20,7 +20,7 @@ import (
 	"github.com/xconnio/xconn/bindings/go"
 )
 
-// A manifest app's UI is YAML that clients render (see https://github.com/xconnio/app-engine).
+// A manifest app's UI is YAML that clients render (see https://github.com/meshineio/meshine-app-runtime).
 // It has no procedures of its own: it calls procedures other apps serve. Owners and admins
 // register manifest apps, which are stored in the manifests directory and listed, enabled
 // and disabled like any other app.
@@ -51,10 +51,6 @@ func isProcedure(value string) bool {
 var errManifestTooLarge = fmt.Errorf("an app can have at most %d YAML mappings with its includes expanded",
 	manifestMaxNodes)
 
-// appEngineDirectory is where app-engine's predefined blocks are, for includes such as
-// app-engine/blocks/toggle.yaml. Clients expand those, so deskconn-userd leaves them as they are.
-const appEngineDirectory = "app-engine/"
-
 // manifestApp is a registered manifest app.
 type manifestApp struct {
 	app *app
@@ -63,7 +59,7 @@ type manifestApp struct {
 	// icons are the PNG files its icons name, as images, by the same paths.
 	icons map[string][]byte
 	// resolved is app.yaml with screens resolved: a map of screen id to the screen, each
-	// include replaced by its file's contents under block.
+	// include replaced by its file's fields.
 	resolved map[string]any
 }
 
@@ -109,7 +105,11 @@ func resolveManifest(files map[string]string) (*manifestApp, error) {
 		return nil, err
 	}
 	var header manifestHeader
-	if err := decodeManifest(yamlFiles[manifestRoot], &header); err != nil {
+	resolved, err := yaml.Marshal(root)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", manifestRoot, err)
+	}
+	if err := decodeManifest(string(resolved), &header); err != nil {
 		return nil, fmt.Errorf("%s: %w", manifestRoot, err)
 	}
 
@@ -276,7 +276,7 @@ func decodeManifest(content string, out any) error {
 }
 
 // manifestResolver loads an app's files, replacing each include of the app's own files with
-// its contents.
+// its fields.
 type manifestResolver struct {
 	files    map[string]string
 	loading  []string
@@ -320,11 +320,8 @@ func (r *manifestResolver) load(name string) (map[string]any, error) {
 			r.problems = append(r.problems, fmt.Errorf("%s: include must be a path", name))
 			return
 		}
-		if strings.HasPrefix(target, appEngineDirectory) {
-			return
-		}
 		delete(m, "include")
-		block, err := r.load(path.Join(path.Dir(name), target))
+		part, err := r.load(path.Join(path.Dir(name), target))
 		if errors.Is(err, errManifestTooLarge) {
 			return
 		}
@@ -332,7 +329,12 @@ func (r *manifestResolver) load(name string) (map[string]any, error) {
 			r.problems = append(r.problems, fmt.Errorf("%s: %w", name, err))
 			return
 		}
-		m["block"] = block
+		// The fields beside the include win, such as if and span.
+		for key, value := range part {
+			if _, ok := m[key]; !ok {
+				m[key] = value
+			}
+		}
 	})
 	return node, nil
 }
